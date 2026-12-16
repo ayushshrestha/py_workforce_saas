@@ -1,0 +1,41 @@
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase
+
+from rest_framework.test import APIClient
+
+
+User = get_user_model()
+
+
+class LoginRateLimitTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/login/"
+
+        User.objects.create_user(
+            email="login.test@example.com",
+            password="StrongPassword123!",
+        )
+
+    def test_login_rate_limit_blocks_eleventh_attempt(self):
+        responses = []
+
+        for _ in range(11):
+            response = self.client.post(
+                self.url,
+                {
+                    "email": "login.test@example.com",
+                    "password": "IncorrectPassword123!",
+                },
+                format="json",
+            )
+
+            responses.append(response.status_code)
+
+        self.assertEqual(responses[:10], [400] * 10)
+        self.assertEqual(responses[10], 429)
