@@ -32,4 +32,6 @@ urlpatterns = [
     path("api/daily-reports/", include("apps.daily_reports.urls")),
     path("api/notifications/", include("apps.notifications.urls")),
 
+    path("api/dashboard/", include("apps.dashboard.urls")),
+
 ]

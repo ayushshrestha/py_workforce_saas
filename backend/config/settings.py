@@ -100,6 +100,7 @@ INSTALLED_APPS = [
     'apps.tasks',
     'apps.daily_reports',
     'apps.notifications',
+    'apps.dashboard',
 ]
 
 MIDDLEWARE = [
