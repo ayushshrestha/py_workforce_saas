@@ -30,4 +30,6 @@ urlpatterns = [
 
     path("api/tasks/", include("apps.tasks.urls")),
 
+    path("api/daily-reports/", include("apps.daily_reports.urls")),
+
 ]
