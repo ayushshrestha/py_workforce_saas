@@ -198,39 +198,41 @@ class ClockOutView(AttendanceBaseView, APIView):
         )
 
 
-class MyAttendanceHistoryView(
-    AttendanceBaseView,
-    generics.ListAPIView
-):
+
+class MyAttendanceHistoryView(AttendanceBaseView, generics.ListAPIView):
     serializer_class = AttendanceSerializer
     permission_classes = [IsAuthenticated]
-
 
     def get_queryset(self):
         membership = self.get_membership()
 
-        queryset = Employee.objects.filter(
+        queryset = Attendance.objects.filter(
             organization=membership.organization
         ).select_related(
-            "branch",
-            "department",
-            "designation",
-            "manager",
-        )
+            "employee"
+        ).order_by("-date")
 
-        # Managers can only see employees in assigned branches.
+        # Managers can only see attendance in assigned branches.
         if membership.role == Membership.Role.MANAGER:
             queryset = queryset.filter(
-                branch__in=membership.branches.all()
+                employee__branch__in=membership.branches.all()
             )
 
-        # Employees can only see their own profile.
+        # Employees can only see their own attendance.
         elif membership.role == Membership.Role.EMPLOYEE:
-            queryset = queryset.filter(user=self.request.user)
+            employee = Employee.objects.filter(
+                user=self.request.user,
+                organization=membership.organization,
+            ).first()
 
-        return queryset.order_by("first_name", "last_name")
+            if not employee:
+                raise PermissionDenied(
+                    "No employee profile is linked to this account."
+                )
 
+            queryset = queryset.filter(employee=employee)
 
+        return queryset
 
 
 class MyAttendanceSummaryView(AttendanceBaseView, APIView):
