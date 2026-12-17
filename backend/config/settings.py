@@ -97,6 +97,7 @@ INSTALLED_APPS = [
     'apps.organizations',
     'apps.employees',
     'apps.attendance',
+    'apps.tasks',
 ]
 
 MIDDLEWARE = [

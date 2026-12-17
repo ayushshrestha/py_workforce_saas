@@ -28,4 +28,6 @@ urlpatterns = [
 
     path("api/attendance/", include("apps.attendance.urls")),
 
+    path("api/tasks/", include("apps.tasks.urls")),
+
 ]
