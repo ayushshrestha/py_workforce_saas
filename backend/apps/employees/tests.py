@@ -352,7 +352,7 @@ class EmployeeSecurityTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 2)
+        self.assertEqual(len(response.data["results"]), 2)
 
     def test_manager_can_view_only_assigned_branches(self):
         self.authenticate(self.manager)
@@ -363,9 +363,9 @@ class EmployeeSecurityTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            response.data[0]["id"],
+            response.data["results"][0]["id"],
             str(self.branch_a.id),
         )
 
@@ -378,9 +378,9 @@ class EmployeeSecurityTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            response.data[0]["id"],
+            response.data["results"][0]["id"],
             str(self.branch_a.id),
         )
 

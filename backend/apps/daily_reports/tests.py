@@ -247,9 +247,9 @@ class DailyReportAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(report.id),
         )
 
@@ -357,9 +357,9 @@ class DailyReportAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(assigned_report.id),
         )
 

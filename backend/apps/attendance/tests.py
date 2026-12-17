@@ -161,9 +161,9 @@ class AttendanceAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["employee"]),
+            str(response.data["results"][0]["employee"]),
             str(self.employee.id),
         )
 
@@ -182,7 +182,7 @@ class AttendanceAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
 
     def test_employee_cannot_create_attendance_manually(self):
         response = self.client.post(
@@ -246,9 +246,9 @@ class AttendanceAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(assigned_record.id),
         )
 
@@ -287,8 +287,8 @@ class AttendanceAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(assigned_record.id),
         )

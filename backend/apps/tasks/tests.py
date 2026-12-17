@@ -245,9 +245,9 @@ class TaskAPITests(TestCase):
         response = self.employee_client.get(self.task_url())
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(assigned_task.id),
         )
 
@@ -276,7 +276,7 @@ class TaskAPITests(TestCase):
         self.assertEqual(response.status_code, 200)
 
         returned_ids = {
-            str(item["id"]) for item in response.data
+            str(item["id"]) for item in response.data["results"]
         }
 
         self.assertNotIn(str(other_task.id), returned_ids)
@@ -640,9 +640,9 @@ class TaskAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(high_task.id),
         )
 
@@ -667,9 +667,9 @@ class TaskAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(in_progress_task.id),
         )
 
@@ -692,9 +692,9 @@ class TaskAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(branch_task.id),
         )
 
@@ -734,9 +734,9 @@ class TaskAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(overdue_task.id),
         )
 
@@ -760,9 +760,9 @@ class TaskAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            str(response.data[0]["id"]),
+            str(response.data["results"][0]["id"]),
             str(inside_range.id),
         )
 
@@ -819,7 +819,7 @@ class TaskAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 0)
+        self.assertEqual(len(response.data["results"]), 0)
 
     def test_manager_cannot_filter_unassigned_branch(self):
         manager_user = User.objects.create_user(
@@ -881,4 +881,4 @@ class TaskAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 0)
+        self.assertEqual(len(response.data["results"]), 0)

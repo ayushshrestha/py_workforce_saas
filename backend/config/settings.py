@@ -240,6 +240,7 @@ DEFAULT_FROM_EMAIL = env(
 
 AUTH_USER_MODEL = "accounts.User"
 
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -247,6 +248,10 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_PAGINATION_CLASS": (
+        "rest_framework.pagination.PageNumberPagination"
+    ),
+    "PAGE_SIZE": 20,
     "DEFAULT_THROTTLE_RATES": {
         "login": "10/min",
         "registration": "5/hour",
