@@ -131,6 +131,9 @@ class EmployeeSecurityTests(TestCase):
             last_name="Sharma",
             email="employee@test.com",
             joining_date=date(2026, 1, 1),
+            department=self.department,
+            status=Employee.Status.ACTIVE,
+            employment_type=Employee.EmploymentType.FULL_TIME,
         )
 
         self.other_employee = Employee.objects.create(
@@ -142,6 +145,8 @@ class EmployeeSecurityTests(TestCase):
             last_name="Thapa",
             email="other@test.com",
             joining_date=date(2026, 1, 1),
+            status=Employee.Status.INACTIVE,
+            employment_type=Employee.EmploymentType.PART_TIME,
         )
 
         self.organization_id = str(self.org_a.id)
@@ -204,6 +209,83 @@ class EmployeeSecurityTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+
+        
+    def test_owner_can_filter_employees_by_branch(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "branch": str(self.branch_a.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["results"][0]["id"],
+            str(self.employee.id),
+        )
+
+
+    def test_owner_can_filter_employees_by_department(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "department": str(self.department.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["results"][0]["id"],
+            str(self.employee.id),
+        )
+
+
+    def test_owner_can_filter_employees_by_status(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "status": Employee.Status.ACTIVE,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["results"][0]["id"],
+            str(self.employee.id),
+        )
+
+
+    def test_owner_can_filter_employees_by_employment_type(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "employment_type": Employee.EmploymentType.PART_TIME,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["results"][0]["id"],
+            str(self.other_employee.id),
+        )
+
 
     def test_cross_organization_department_assignment_is_rejected(self):
         self.authenticate(self.owner)
@@ -643,3 +725,165 @@ class EmployeeSecurityTests(TestCase):
         with self.assertRaises(ValidationError):
             with transaction.atomic():
                 membership.branches.set([self.foreign_branch])
+
+
+    def test_owner_cannot_filter_employees_by_foreign_branch(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "branch": str(self.foreign_branch.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_manager_cannot_filter_employees_by_unassigned_branch(self):
+        self.authenticate(self.manager)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "branch": str(self.branch_b.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+    def test_owner_cannot_filter_employees_by_invalid_branch_uuid(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "branch": "invalid-uuid",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_employees_by_foreign_department(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "department": str(self.foreign_department.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_employees_by_invalid_department_uuid(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "department": "invalid-uuid",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_owner_cannot_filter_employees_by_invalid_status(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "status": "invalid_status",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_employees_by_invalid_employment_type(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "employment_type": "invalid_type",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_employee_cannot_filter_employees_by_branch(self):
+        self.authenticate(self.employee_user)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "branch": str(self.branch_a.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+    def test_owner_can_combine_branch_and_status_filters(self):
+        self.authenticate(self.owner)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "branch": str(self.branch_a.id),
+                "status": "active",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["results"][0]["employee_id"],
+            "EMP001",
+        )
+
+    def test_manager_can_combine_branch_and_status_filters(self):
+        self.authenticate(self.manager)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "branch": str(self.branch_a.id),
+                "status": "active",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["results"][0]["employee_id"],
+            "EMP001",
+        )
+
+    def test_employee_cannot_access_other_employee_with_filters(self):
+        self.authenticate(self.employee_user)
+
+        response = self.client.get(
+            "/api/employees/",
+            {
+                "organization_id": self.organization_id,
+                "status": "inactive",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 0)

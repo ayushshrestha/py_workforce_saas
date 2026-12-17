@@ -1,4 +1,4 @@
-
+from rest_framework import serializers
 from rest_framework import generics
 from rest_framework.exceptions import (
     NotFound,
@@ -7,7 +7,7 @@ from rest_framework.exceptions import (
 )
 from rest_framework.permissions import IsAuthenticated
 
-from apps.organizations.models import Membership
+from apps.organizations.models import Membership, Branch
 
 from .models import Employee, Department, Designation
 
@@ -60,6 +60,8 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
         return membership
 
 
+        
+    
     def get_queryset(self):
         membership = self.get_membership()
 
@@ -73,15 +75,89 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
             "user",
         )
 
-        # Managers can only access employees in assigned branches.
+        # Role-based restrictions.
         if membership.role == Membership.Role.MANAGER:
             queryset = queryset.filter(
                 branch__in=membership.branches.all()
             )
 
-        # Employees can only access their own profile.
         elif membership.role == Membership.Role.EMPLOYEE:
             queryset = queryset.filter(user=self.request.user)
+
+        # Branch filter.
+        branch_id = self.request.query_params.get("branch")
+
+        if branch_id:
+            branch_id = serializers.UUIDField().run_validation(
+                branch_id
+            )
+
+            branch = Branch.objects.filter(
+                id=branch_id,
+                organization=membership.organization,
+            ).first()
+
+            if not branch:
+                raise ValidationError({
+                    "branch": "Invalid branch for this organization."
+                })
+
+            if membership.role == Membership.Role.EMPLOYEE:
+                raise PermissionDenied(
+                    "You cannot filter employees by branch."
+                )
+
+            if membership.role == Membership.Role.MANAGER:
+                if not membership.branches.filter(id=branch.id).exists():
+                    raise PermissionDenied(
+                        "You cannot access employees in this branch."
+                    )
+
+            queryset = queryset.filter(branch=branch)
+
+        # Department filter.
+        department_id = self.request.query_params.get("department")
+
+        if department_id:
+            department_id = serializers.UUIDField().run_validation(
+                department_id
+            )
+
+            department = Department.objects.filter(
+                id=department_id,
+                organization=membership.organization,
+            ).first()
+
+            if not department:
+                raise ValidationError({
+                    "department": "Invalid department for this organization."
+                })
+
+            queryset = queryset.filter(department=department)
+
+        # Status filter.
+        employee_status = self.request.query_params.get("status")
+
+        if employee_status:
+            if employee_status not in Employee.Status.values:
+                raise ValidationError({
+                    "status": "Invalid employee status."
+                })
+
+            queryset = queryset.filter(status=employee_status)
+
+        # Employment type filter.
+        employment_type = self.request.query_params.get("employment_type")
+
+        if employment_type:
+            if employment_type not in Employee.EmploymentType.values:
+                raise ValidationError({
+                    "employment_type": "Invalid employment type."
+                })
+
+            queryset = queryset.filter(
+                employment_type=employment_type
+            )
 
         return queryset
 
@@ -243,6 +319,7 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
         return membership
 
 
+        
     def get_queryset(self):
         membership = self.get_membership()
 
@@ -256,20 +333,15 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
             "user",
         )
 
-        # Managers can only access employees in assigned branches.
         if membership.role == Membership.Role.MANAGER:
             queryset = queryset.filter(
                 branch__in=membership.branches.all()
             )
 
-        # Employees can only access their own profile.
         elif membership.role == Membership.Role.EMPLOYEE:
             queryset = queryset.filter(user=self.request.user)
 
         return queryset
-
-
-
 
     def perform_update(self, serializer):
         membership = self.get_membership()
