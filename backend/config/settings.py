@@ -241,6 +241,7 @@ DEFAULT_FROM_EMAIL = env(
 AUTH_USER_MODEL = "accounts.User"
 
 
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -252,11 +253,15 @@ REST_FRAMEWORK = {
         "rest_framework.pagination.PageNumberPagination"
     ),
     "PAGE_SIZE": 20,
+    "DEFAULT_FILTER_BACKENDS": [
+        "rest_framework.filters.OrderingFilter",
+    ],
     "DEFAULT_THROTTLE_RATES": {
         "login": "10/min",
         "registration": "5/hour",
     },
 }
+
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),

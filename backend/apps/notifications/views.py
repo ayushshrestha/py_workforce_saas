@@ -59,6 +59,13 @@ class NotificationBaseView(APIView):
 
 
 class NotificationListView(NotificationBaseView):
+    ordering_fields = [
+        "created_at",
+        "read_at",
+        "is_read",
+        "type",
+    ]
+
     def get(self, request, *args, **kwargs):
         queryset = self.get_notification_queryset()
 
@@ -73,6 +80,24 @@ class NotificationListView(NotificationBaseView):
             queryset = queryset.filter(
                 is_read=(unread.lower() == "false")
             )
+
+        ordering = request.query_params.get(
+            "ordering",
+            "-created_at",
+        )
+
+        allowed_fields = self.ordering_fields
+
+        ordering_fields = [
+            field.lstrip("-") for field in ordering.split(",")
+        ]
+
+        if not all(field in allowed_fields for field in ordering_fields):
+            raise ValidationError({
+                "ordering": "Invalid ordering field."
+            })
+
+        queryset = queryset.order_by(*ordering.split(","))
 
         unread_count = self.get_notification_queryset().filter(
             is_read=False

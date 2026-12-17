@@ -106,6 +106,17 @@ class TaskListCreateView(
     serializer_class = TaskSerializer
     permission_classes = [IsAuthenticated]
 
+
+    ordering_fields = [
+        "title",
+        "priority",
+        "status",
+        "due_date",
+        "created_at",
+        "updated_at",
+    ]
+    ordering = ["-created_at"]
+
     
     def get_queryset(self):
         membership = self.get_membership()
@@ -338,7 +349,7 @@ class TaskListCreateView(
                 Exists(assignment_queryset)
             )
 
-        return queryset.order_by("-created_at")
+        return queryset
 
 
     def perform_create(self, serializer):

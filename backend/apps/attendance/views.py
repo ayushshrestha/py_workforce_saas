@@ -203,6 +203,14 @@ class MyAttendanceHistoryView(AttendanceBaseView, generics.ListAPIView):
     serializer_class = AttendanceSerializer
     permission_classes = [IsAuthenticated]
 
+    ordering_fields = [
+        "date",
+        "clock_in",
+        "clock_out",
+        "status",
+    ]
+    ordering = ["-date"]
+
     def get_queryset(self):
         membership = self.get_membership()
 

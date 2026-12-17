@@ -94,6 +94,14 @@ class DailyReportListCreateView(
     serializer_class = DailyReportSerializer
     permission_classes = [IsAuthenticated]
 
+    ordering_fields = [
+        "report_date",
+        "status",
+        "created_at",
+        "updated_at",
+    ]
+    ordering = ["-report_date", "-created_at"]
+
     def get_queryset(self):
         return self.get_report_queryset()
 

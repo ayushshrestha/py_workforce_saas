@@ -29,6 +29,15 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
     serializer_class = EmployeeSerializer
     permission_classes = [IsAuthenticated]
 
+    ordering_fields = [
+        "employee_id",
+        "first_name",
+        "last_name",
+        "joining_date",
+        "created_at",
+    ]
+    ordering = ["employee_id"]
+
     def get_membership(self):
         organization_id = self.request.query_params.get("organization_id")
 
@@ -104,9 +113,6 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
                 )
 
         serializer.save(organization=membership.organization)
-
-
-
 
 
 class MyProfileView(APIView):
