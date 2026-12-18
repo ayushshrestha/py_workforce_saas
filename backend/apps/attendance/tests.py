@@ -1,4 +1,3 @@
-
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -20,7 +19,7 @@ from .models import Attendance
 User = get_user_model()
 
 
-class AttendanceAPITests(TestCase):
+class AttendanceTestMixin:
 
     def setUp(self):
         self.owner = User.objects.create_user(
@@ -92,6 +91,9 @@ class AttendanceAPITests(TestCase):
             date=attendance_date or timezone.localdate(),
             clock_in=timezone.now(),
         )
+
+
+class AttendanceAPITests(AttendanceTestMixin, TestCase):
 
     def test_employee_can_clock_in(self):
         response = self.client.post(
@@ -292,3 +294,281 @@ class AttendanceAPITests(TestCase):
             str(response.data["results"][0]["id"]),
             str(assigned_record.id),
         )
+
+
+
+class AttendanceFilterTests(AttendanceTestMixin, TestCase):
+
+
+    def setUp(self):
+        super().setUp()
+
+        self.owner_membership = Membership.objects.create(
+            organization=self.organization,
+            user=self.owner,
+            role=Membership.Role.OWNER,
+        )
+
+        self.other_branch = Branch.objects.create(
+            organization=self.organization,
+            name="Second Branch",
+            code="SECOND",
+        )
+
+        self.other_employee = self.create_employee(
+            employee_id="EMP002",
+            branch=self.other_branch,
+        )
+
+        self.first_date = timezone.localdate() - timedelta(days=5)
+        self.second_date = timezone.localdate() - timedelta(days=2)
+
+        self.first_attendance = Attendance.objects.create(
+            organization=self.organization,
+            employee=self.employee,
+            date=self.first_date,
+            status=Attendance.Status.PRESENT,
+        )
+
+        self.second_attendance = Attendance.objects.create(
+            organization=self.organization,
+            employee=self.other_employee,
+            date=self.second_date,
+            status=Attendance.Status.LATE,
+        )
+
+        self.client.force_authenticate(user=self.owner)
+
+    def attendance_url(self, path=""):
+        return (
+            f"/api/attendance/{path}"
+            f"?organization_id={self.organization_id}"
+        )
+
+    def test_owner_can_filter_attendance_by_employee(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "employee": str(self.employee.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+
+        self.assertEqual(
+            str(response.data["results"][0]["id"]),
+            str(self.first_attendance.id),
+        )
+
+    def test_owner_can_filter_attendance_by_branch(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "branch": str(self.other_branch.id),
+                "status": Attendance.Status.LATE,
+                "date_from": self.second_date.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            str(response.data["results"][0]["id"]),
+            str(self.second_attendance.id),
+        )
+
+    def test_owner_can_filter_attendance_by_status(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "status": Attendance.Status.LATE,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+
+    def test_owner_can_filter_attendance_by_date_range(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "date_from": self.first_date.isoformat(),
+                "date_to": self.first_date.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            str(response.data["results"][0]["id"]),
+            str(self.first_attendance.id),
+        )
+
+    def test_owner_can_combine_attendance_filters(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "branch": str(self.other_branch.id),
+                "status": Attendance.Status.LATE,
+                "date_from": self.second_date.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            str(response.data["results"][0]["id"]),
+            str(self.second_attendance.id),
+        )
+
+    def test_owner_cannot_filter_by_invalid_employee_uuid(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "employee": "invalid-uuid",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_by_invalid_branch_uuid(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "branch": "invalid-uuid",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_by_invalid_status(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "status": "invalid_status",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_by_invalid_date(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "date_from": "not-a-date",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_with_reversed_date_range(self):
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "date_from": self.second_date.isoformat(),
+                "date_to": self.first_date.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_employee_cannot_filter_attendance_by_branch(self):
+        self.client.force_authenticate(user=self.employee_user)
+
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "branch": str(self.branch.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_manager_cannot_filter_by_unassigned_branch(self):
+        manager_user = User.objects.create_user(
+            email="manager-filter@example.com",
+            password="StrongPassword123!",
+        )
+
+        manager_membership = Membership.objects.create(
+            organization=self.organization,
+            user=manager_user,
+            role=Membership.Role.MANAGER,
+        )
+
+        manager_membership.branches.add(self.branch)
+
+        self.client.force_authenticate(user=manager_user)
+
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "branch": str(self.other_branch.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+    def test_owner_cannot_filter_by_foreign_organization_employee(self):
+        other_organization = Organization.objects.create(
+            name="Other Organization",
+            slug="other-organization",
+            created_by=self.owner,
+        )
+
+        foreign_employee = Employee.objects.create(
+            organization=other_organization,
+            employee_id="FOREIGN001",
+            first_name="Foreign",
+            last_name="Employee",
+            email="foreign@example.com",
+            joining_date=timezone.localdate(),
+        )
+
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "employee": str(foreign_employee.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_filter_by_foreign_organization_branch(self):
+        other_organization = Organization.objects.create(
+            name="Third Organization",
+            slug="third-organization",
+            created_by=self.owner,
+        )
+
+        foreign_branch = Branch.objects.create(
+            organization=other_organization,
+            name="Foreign Branch",
+            code="FOREIGN",
+        )
+
+        response = self.client.get(
+            self.attendance_url(),
+            {
+                "organization_id": str(self.organization_id),
+                "branch": str(foreign_branch.id),
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
