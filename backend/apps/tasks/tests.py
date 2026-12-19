@@ -119,6 +119,40 @@ class TaskAPITests(TestCase):
             assignment_type=Task.AssignmentType.EMPLOYEE,
         )
 
+    def test_task_list_uses_default_page_size(self):
+        for index in range(25):
+            self.create_task(title=f"Pagination Task {index}")
+
+        response = self.owner_client.get(self.task_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 25)
+        self.assertEqual(len(response.data["results"]), 20)
+
+    def test_task_list_supports_custom_page_size(self):
+        for index in range(25):
+            self.create_task(title=f"Pagination Task {index}")
+
+        response = self.owner_client.get(
+            self.task_url() + "&page_size=5"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 25)
+        self.assertEqual(len(response.data["results"]), 5)
+
+    def test_task_list_enforces_maximum_page_size(self):
+        for index in range(105):
+            self.create_task(title=f"Pagination Task {index}")
+
+        response = self.owner_client.get(
+            self.task_url() + "&page_size=150"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 105)
+        self.assertEqual(len(response.data["results"]), 100)
+
     def test_owner_can_create_individual_task(self):
         response = self.owner_client.post(
             self.task_url(),
