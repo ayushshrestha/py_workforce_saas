@@ -1,5 +1,6 @@
 
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 
@@ -10,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.employees.models import Employee
-from apps.organizations.models import Membership
+from apps.organizations.models import Membership, Branch
 
 from .models import DailyReport, DailyReportReview
 
@@ -103,7 +104,114 @@ class DailyReportListCreateView(
     ordering = ["-report_date", "-created_at"]
 
     def get_queryset(self):
-        return self.get_report_queryset()
+        membership = self.get_membership()
+        queryset = self.get_report_queryset()
+
+        # Employee filter.
+        employee_id = self.request.query_params.get("employee")
+
+        if employee_id:
+            employee_id = serializers.UUIDField().run_validation(
+                employee_id
+            )
+
+            employee = Employee.objects.filter(
+                id=employee_id,
+                organization=membership.organization,
+            ).first()
+
+            if not employee:
+                raise ValidationError({
+                    "employee": "Invalid employee for this organization."
+                })
+
+            queryset = queryset.filter(employee=employee)
+
+        # Branch filter.
+        branch_id = self.request.query_params.get("branch")
+
+        if branch_id:
+            branch_id = serializers.UUIDField().run_validation(
+                branch_id
+            )
+
+            branch = Branch.objects.filter(
+                id=branch_id,
+                organization=membership.organization,
+            ).first()
+
+            if not branch:
+                raise ValidationError({
+                    "branch": "Invalid branch for this organization."
+                })
+
+            if membership.role == Membership.Role.EMPLOYEE:
+                raise PermissionDenied(
+                    "You cannot filter reports by branch."
+                )
+
+            if membership.role == Membership.Role.MANAGER:
+                if not membership.branches.filter(
+                    id=branch.id
+                ).exists():
+                    raise PermissionDenied(
+                        "You cannot access reports in this branch."
+                    )
+
+            queryset = queryset.filter(
+                employee__branch=branch
+            )
+
+        # Status filter.
+        status_value = self.request.query_params.get("status")
+
+        if status_value:
+            if status_value not in DailyReport.Status.values:
+                raise ValidationError({
+                    "status": "Invalid daily report status."
+                })
+
+            queryset = queryset.filter(status=status_value)
+
+        # Date range filters.
+        date_from = self.request.query_params.get("date_from")
+        date_to = self.request.query_params.get("date_to")
+
+        if date_from:
+            try:
+                date_from = parse_date(date_from)
+            except ValueError:
+                date_from = None
+
+            if not date_from:
+                raise ValidationError({
+                    "date_from": "Provide a valid date (YYYY-MM-DD)."
+                })
+
+            queryset = queryset.filter(
+                report_date__gte=date_from
+            )
+
+        if date_to:
+            try:
+                date_to = parse_date(date_to)
+            except ValueError:
+                date_to = None
+
+            if not date_to:
+                raise ValidationError({
+                    "date_to": "Provide a valid date (YYYY-MM-DD)."
+                })
+
+            queryset = queryset.filter(
+                report_date__lte=date_to
+            )
+
+        if date_from and date_to and date_from > date_to:
+            raise ValidationError({
+                "date": "Start date cannot be after end date."
+            })
+        return queryset
 
     def perform_create(self, serializer):
 

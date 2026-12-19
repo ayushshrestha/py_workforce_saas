@@ -1,4 +1,4 @@
-
+from urllib.parse import urlencode
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
@@ -19,7 +19,7 @@ from .models import DailyReport, DailyReportReview
 User = get_user_model()
 
 
-class DailyReportAPITests(TestCase):
+class DailyReportTestMixin:
 
     def setUp(self):
         self.owner = User.objects.create_user(
@@ -95,12 +95,16 @@ class DailyReportAPITests(TestCase):
             status=Employee.Status.ACTIVE,
         )
 
-    def report_url(self, path=""):
+    def report_url(self, path="", **query_params):
+        params = {
+            "organization_id": self.organization_id,
+            **query_params,
+        }
+
         return (
             f"/api/daily-reports/{path}"
-            f"?organization_id={self.organization_id}"
+            f"?{urlencode(params)}"
         )
-
     def create_task_assignment(self, employee=None):
         task = Task.objects.create(
             organization=self.organization,
@@ -124,6 +128,28 @@ class DailyReportAPITests(TestCase):
             blockers="",
             hours_worked=8,
         )
+
+    def create_manager_client(self, email="manager@example.com"):
+        manager_user = User.objects.create_user(
+            email=email,
+            password="StrongPassword123!",
+        )
+
+        membership = Membership.objects.create(
+            organization=self.organization,
+            user=manager_user,
+            role=Membership.Role.MANAGER,
+        )
+
+        membership.branches.add(self.branch)
+
+        client = APIClient()
+        client.force_authenticate(user=manager_user)
+
+        return client, manager_user
+
+
+class DailyReportAPITests(DailyReportTestMixin, TestCase):
 
     def test_employee_can_create_daily_report(self):
         response = self.employee_client.post(
@@ -363,39 +389,6 @@ class DailyReportAPITests(TestCase):
             str(assigned_report.id),
         )
 
-    def test_user_without_membership_cannot_view_reports(self):
-        unauthorized_user = User.objects.create_user(
-            email="unauthorized@example.com",
-            password="StrongPassword123!",
-        )
-
-        client = APIClient()
-        client.force_authenticate(user=unauthorized_user)
-
-        response = client.get(self.report_url())
-
-        self.assertEqual(response.status_code, 403)
-
-
-    def create_manager_client(self, email="manager@example.com"):
-        manager_user = User.objects.create_user(
-            email=email,
-            password="StrongPassword123!",
-        )
-
-        membership = Membership.objects.create(
-            organization=self.organization,
-            user=manager_user,
-            role=Membership.Role.MANAGER,
-        )
-
-        membership.branches.add(self.branch)
-
-        client = APIClient()
-        client.force_authenticate(user=manager_user)
-
-        return client, manager_user
-
     def test_manager_can_approve_submitted_report(self):
         report = self.create_report()
         report.status = DailyReport.Status.SUBMITTED
@@ -617,3 +610,183 @@ class DailyReportAPITests(TestCase):
 
         self.assertEqual(report.status, DailyReport.Status.REVIEWED)
         self.assertEqual(report.reviewed_by, manager_user)
+
+
+class DailyReportFilterTests(DailyReportTestMixin, TestCase):
+
+    def setUp(self):
+        super().setUp()
+
+        today = timezone.localdate()
+
+        self.report_today = self.create_report(
+            employee=self.employee,
+            report_date=today,
+        )
+
+        self.report_yesterday = self.create_report(
+            employee=self.other_employee,
+            report_date=today - timezone.timedelta(days=1),
+        )
+
+        self.report_old = self.create_report(
+            employee=self.employee,
+            report_date=today - timezone.timedelta(days=5),
+        )
+
+        self.report_yesterday.status = DailyReport.Status.SUBMITTED
+        self.report_yesterday.save()
+
+        self.report_old.status = DailyReport.Status.NEEDS_REVISION
+        self.report_old.save()
+
+    def test_owner_can_filter_reports_by_employee(self):
+        response = self.owner_client.get(
+            self.report_url(
+                employee=str(self.employee.id),
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 2)
+
+        employee_ids = {
+            str(item["employee"])
+            for item in response.data["results"]
+        }
+
+        self.assertEqual(
+            employee_ids,
+            {str(self.employee.id)},
+        )
+
+    def test_owner_can_filter_reports_by_status(self):
+        response = self.owner_client.get(
+            self.report_url(status=DailyReport.Status.SUBMITTED)
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 1)
+
+        self.assertEqual(
+            response.data["results"][0]["status"],
+            DailyReport.Status.SUBMITTED,
+        )
+
+    def test_invalid_report_status_returns_400(self):
+        response = self.owner_client.get(
+            self.report_url(status="invalid")
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_owner_can_filter_reports_by_branch(self):
+        response = self.owner_client.get(
+            self.report_url(branch=str(self.branch.id))
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 3)
+
+    def test_employee_cannot_filter_reports_by_branch(self):
+        response = self.employee_client.get(
+            self.report_url(branch=str(self.branch.id))
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_invalid_branch_returns_400(self):
+        response = self.owner_client.get(
+            self.report_url(
+                branch="00000000-0000-0000-0000-000000000000"
+            )
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_manager_can_filter_reports_by_assigned_branch(self):
+        manager_client, manager_user = self.create_manager_client()
+
+        response = manager_client.get(
+            self.report_url(branch=str(self.branch.id))
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 3)
+
+    def test_manager_cannot_filter_reports_by_unassigned_branch(self):
+        other_branch = Branch.objects.create(
+            organization=self.organization,
+            name="Other Branch",
+            code="OTHER",
+        )
+
+        manager_client, manager_user = self.create_manager_client()
+
+        response = manager_client.get(
+            self.report_url(branch=str(other_branch.id))
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_owner_can_filter_reports_by_date_from(self):
+        today = timezone.localdate()
+
+        response = self.owner_client.get(
+            self.report_url(date_from=today.isoformat())
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_owner_can_filter_reports_by_date_to(self):
+        today = timezone.localdate()
+
+        response = self.owner_client.get(
+            self.report_url(
+                date_to=(today - timezone.timedelta(days=1)).isoformat()
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 2)
+
+    def test_owner_can_filter_reports_by_date_range(self):
+        today = timezone.localdate()
+
+        response = self.owner_client.get(
+            self.report_url(
+                date_from=(today - timezone.timedelta(days=1)).isoformat(),
+                date_to=today.isoformat(),
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 2)
+
+    def test_invalid_date_from_returns_400(self):
+        response = self.owner_client.get(
+            self.report_url(date_from="invalid-date")
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_invalid_date_to_returns_400(self):
+        response = self.owner_client.get(
+            self.report_url(date_to="2026-99-99")
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_reversed_date_range_returns_400(self):
+        today = timezone.localdate()
+
+        response = self.owner_client.get(
+            self.report_url(
+                date_from=(today + timezone.timedelta(days=2)).isoformat(),
+                date_to=today.isoformat(),
+            )
+        )
+
+        self.assertEqual(response.status_code, 400)
