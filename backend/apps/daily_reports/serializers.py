@@ -3,10 +3,6 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.employees.models import Employee
-from apps.organizations.models import Membership
-from apps.tasks.models import TaskAssignment
-
 from .models import (
     DailyReport,
     DailyReportTask,
@@ -154,21 +150,16 @@ class DailyReportSerializer(serializers.ModelSerializer):
                 "organization_id": "Provide a valid organization UUID."
             })
 
-        membership = Membership.objects.filter(
-            organization_id=organization_id,
-            user=request.user,
-            is_active=True,
-        ).select_related("organization").first()
+        membership = self.context.get("membership")
 
-        if not membership:
+        if not membership or str(membership.organization_id) != str(
+            organization_id
+        ):
             raise serializers.ValidationError(
                 "You do not have access to this organization."
             )
 
-        employee = Employee.objects.filter(
-            organization=membership.organization,
-            user=request.user,
-        ).first()
+        employee = self.context.get("employee")
 
         if not employee:
             raise serializers.ValidationError(

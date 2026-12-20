@@ -24,6 +24,9 @@ from .serializers import (
 class DailyReportBaseView:
 
     def get_membership(self):
+        if hasattr(self, "_membership"):
+            return self._membership
+
         organization_id = self.request.query_params.get(
             "organization_id"
         )
@@ -53,11 +56,27 @@ class DailyReportBaseView:
                 "You do not have access to this organization."
             )
 
-        return membership
+        self._membership = membership
+        return self._membership
 
-    def get_report_queryset(self):
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
 
-        membership = self.get_membership()
+        if not hasattr(self, "_employee"):
+            membership = self.get_membership()
+
+            self._employee = Employee.objects.filter(
+                organization=membership.organization,
+                user=self.request.user,
+            ).first()
+
+        context["membership"] = self.get_membership()
+        context["employee"] = self._employee
+
+        return context
+
+    def get_report_queryset(self, membership=None):
+        membership = membership or self.get_membership()
 
         queryset = DailyReport.objects.filter(
             organization=membership.organization
@@ -105,7 +124,7 @@ class DailyReportListCreateView(
 
     def get_queryset(self):
         membership = self.get_membership()
-        queryset = self.get_report_queryset()
+        queryset = self.get_report_queryset(membership)
 
         # Employee filter.
         employee_id = self.request.query_params.get("employee")
@@ -269,7 +288,7 @@ class DailyReportSubmitView(
                 "Only employees can submit daily reports."
             )
 
-        report = self.get_report_queryset().filter(
+        report = self.get_report_queryset(membership).filter(
             pk=pk
         ).first()
 
@@ -328,7 +347,7 @@ class DailyReportReviewView(
             )
 
         report = get_object_or_404(
-            self.get_report_queryset(),
+            self.get_report_queryset(membership),
             pk=pk,
         )
 
