@@ -2,7 +2,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from apps.attendance.models import Attendance
-from apps.tasks.models import Task, TaskAssignment
+from apps.tasks.models import TaskAssignment
 from apps.daily_reports.models import DailyReport
 from apps.organizations.models import Branch
 
@@ -82,104 +82,124 @@ class DashboardView(APIView):
     def get_owner_dashboard(self, membership):
         organization = membership.organization
         today = timezone.localdate()
+        now = timezone.now()
 
         employees = Employee.objects.filter(
             organization=organization
+        ).aggregate(
+            total=Count("id"),
+            active=Count(
+                "id",
+                filter=Q(status=Employee.Status.ACTIVE),
+            ),
+            inactive=Count(
+                "id",
+                filter=Q(status=Employee.Status.INACTIVE),
+            ),
+            on_leave=Count(
+                "id",
+                filter=Q(status=Employee.Status.ON_LEAVE),
+            ),
+        )
+
+        branches = Branch.objects.filter(
+            organization=organization
+        ).aggregate(
+            total=Count("id"),
+            active=Count(
+                "id",
+                filter=Q(is_active=True),
+            ),
         )
 
         attendance = Attendance.objects.filter(
             organization=organization,
             date=today,
+        ).aggregate(
+            total=Count("id"),
+            present=Count(
+                "id",
+                filter=Q(status=Attendance.Status.PRESENT),
+            ),
+            late=Count(
+                "id",
+                filter=Q(status=Attendance.Status.LATE),
+            ),
+            absent=Count(
+                "id",
+                filter=Q(status=Attendance.Status.ABSENT),
+            ),
+            on_leave=Count(
+                "id",
+                filter=Q(status=Attendance.Status.ON_LEAVE),
+            ),
         )
 
         assignments = TaskAssignment.objects.filter(
             task__organization=organization
         ).exclude(
             status=TaskAssignment.Status.CANCELLED
+        ).aggregate(
+            total=Count("id"),
+            pending=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.PENDING),
+            ),
+            in_progress=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.IN_PROGRESS),
+            ),
+            completed=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.COMPLETED),
+            ),
+            overdue=Count(
+                "id",
+                filter=(
+                    Q(task__due_date__lt=now)
+                    & ~Q(status=TaskAssignment.Status.COMPLETED)
+                ),
+            ),
         )
 
         reports = DailyReport.objects.filter(
             organization=organization,
             report_date=today,
+        ).aggregate(
+            total=Count("id"),
+            submitted=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.SUBMITTED),
+            ),
+            reviewed=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.REVIEWED),
+            ),
+            needs_revision=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.NEEDS_REVISION),
+            ),
+            draft=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.DRAFT),
+            ),
         )
 
         return Response({
             "role": membership.role,
             "organization": organization.name,
             "date": today,
-            "employees": {
-                "total": employees.count(),
-                "active": employees.filter(
-                    status=Employee.Status.ACTIVE
-                ).count(),
-                "inactive": employees.filter(
-                    status=Employee.Status.INACTIVE
-                ).count(),
-                "on_leave": employees.filter(
-                    status=Employee.Status.ON_LEAVE
-                ).count(),
-            },
-            "branches": {
-                "total": Branch.objects.filter(
-                    organization=organization
-                ).count(),
-                "active": Branch.objects.filter(
-                    organization=organization,
-                    is_active=True,
-                ).count(),
-            },
-            "attendance_today": {
-                "total": attendance.count(),
-                "present": attendance.filter(
-                    status=Attendance.Status.PRESENT
-                ).count(),
-                "late": attendance.filter(
-                    status=Attendance.Status.LATE
-                ).count(),
-                "absent": attendance.filter(
-                    status=Attendance.Status.ABSENT
-                ).count(),
-                "on_leave": attendance.filter(
-                    status=Attendance.Status.ON_LEAVE
-                ).count(),
-            },
-            "tasks": {
-                "total": assignments.count(),
-                "pending": assignments.filter(
-                    status=TaskAssignment.Status.PENDING
-                ).count(),
-                "in_progress": assignments.filter(
-                    status=TaskAssignment.Status.IN_PROGRESS
-                ).count(),
-                "completed": assignments.filter(
-                    status=TaskAssignment.Status.COMPLETED
-                ).count(),
-                "overdue": assignments.filter(
-                    task__due_date__lt=timezone.now()
-                ).exclude(
-                    status=TaskAssignment.Status.COMPLETED
-                ).count(),
-            },
-            "daily_reports_today": {
-                "total": reports.count(),
-                "submitted": reports.filter(
-                    status=DailyReport.Status.SUBMITTED
-                ).count(),
-                "reviewed": reports.filter(
-                    status=DailyReport.Status.REVIEWED
-                ).count(),
-                "needs_revision": reports.filter(
-                    status=DailyReport.Status.NEEDS_REVISION
-                ).count(),
-                "draft": reports.filter(
-                    status=DailyReport.Status.DRAFT
-                ).count(),
-            },
+            "employees": employees,
+            "branches": branches,
+            "attendance_today": attendance,
+            "tasks": assignments,
+            "daily_reports_today": reports,
         })
 
     def get_manager_dashboard(self, membership):
         organization = membership.organization
         today = timezone.localdate()
+        now = timezone.now()
 
         branch_ids = membership.branches.filter(
             organization=organization,
@@ -210,60 +230,81 @@ class DashboardView(APIView):
             report_date=today,
         )
 
+        team = employees.aggregate(
+            total_employees=Count("id"),
+            active_employees=Count(
+                "id",
+                filter=Q(status=Employee.Status.ACTIVE),
+            ),
+        )
+
+        attendance_stats = attendance.aggregate(
+            total=Count("id"),
+            present=Count(
+                "id",
+                filter=Q(status=Attendance.Status.PRESENT),
+            ),
+            late=Count(
+                "id",
+                filter=Q(status=Attendance.Status.LATE),
+            ),
+            absent=Count(
+                "id",
+                filter=Q(status=Attendance.Status.ABSENT),
+            ),
+            on_leave=Count(
+                "id",
+                filter=Q(status=Attendance.Status.ON_LEAVE),
+            ),
+        )
+
+        task_stats = assignments.aggregate(
+            total=Count("id"),
+            pending=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.PENDING),
+            ),
+            in_progress=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.IN_PROGRESS),
+            ),
+            completed=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.COMPLETED),
+            ),
+            overdue=Count(
+                "id",
+                filter=(
+                    Q(task__due_date__lt=now)
+                    & ~Q(status=TaskAssignment.Status.COMPLETED)
+                ),
+            ),
+        )
+
+        report_stats = reports.aggregate(
+            total=Count("id"),
+            awaiting_review=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.SUBMITTED),
+            ),
+            reviewed=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.REVIEWED),
+            ),
+            needs_revision=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.NEEDS_REVISION),
+            ),
+        )
+
         return Response({
             "role": membership.role,
             "organization": organization.name,
             "date": today,
-            "team": {
-                "total_employees": employees.count(),
-                "active_employees": employees.filter(
-                    status=Employee.Status.ACTIVE
-                ).count(),
-            },
-            "attendance_today": {
-                "total": attendance.count(),
-                "present": attendance.filter(
-                    status=Attendance.Status.PRESENT
-                ).count(),
-                "late": attendance.filter(
-                    status=Attendance.Status.LATE
-                ).count(),
-                "absent": attendance.filter(
-                    status=Attendance.Status.ABSENT
-                ).count(),
-                "on_leave": attendance.filter(
-                    status=Attendance.Status.ON_LEAVE
-                ).count(),
-            },
-            "tasks": {
-                "total": assignments.count(),
-                "pending": assignments.filter(
-                    status=TaskAssignment.Status.PENDING
-                ).count(),
-                "in_progress": assignments.filter(
-                    status=TaskAssignment.Status.IN_PROGRESS
-                ).count(),
-                "completed": assignments.filter(
-                    status=TaskAssignment.Status.COMPLETED
-                ).count(),
-                "overdue": assignments.filter(
-                    task__due_date__lt=timezone.now()
-                ).exclude(
-                    status=TaskAssignment.Status.COMPLETED
-                ).count(),
-            },
-            "daily_reports_today": {
-                "total": reports.count(),
-                "awaiting_review": reports.filter(
-                    status=DailyReport.Status.SUBMITTED
-                ).count(),
-                "reviewed": reports.filter(
-                    status=DailyReport.Status.REVIEWED
-                ).count(),
-                "needs_revision": reports.filter(
-                    status=DailyReport.Status.NEEDS_REVISION
-                ).count(),
-            },
+            "team": team,
+            "attendance_today": attendance_stats,
+            "tasks": task_stats,
+            "daily_reports_today": report_stats,
         })
 
     def get_employee_dashboard(self, membership):
@@ -302,6 +343,66 @@ class DashboardView(APIView):
             report_date=today
         ).first()
 
+        attendance_stats = attendance.aggregate(
+            total_records=Count("id"),
+            present=Count(
+                "id",
+                filter=Q(status=Attendance.Status.PRESENT),
+            ),
+            late=Count(
+                "id",
+                filter=Q(status=Attendance.Status.LATE),
+            ),
+            absent=Count(
+                "id",
+                filter=Q(status=Attendance.Status.ABSENT),
+            ),
+        )
+
+        today_attendance = attendance.filter(
+            date=today
+        ).values(
+            "status",
+            "clock_in",
+            "clock_out",
+        ).first()
+
+        task_stats = assignments.aggregate(
+            total=Count("id"),
+            pending=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.PENDING),
+            ),
+            in_progress=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.IN_PROGRESS),
+            ),
+            completed=Count(
+                "id",
+                filter=Q(status=TaskAssignment.Status.COMPLETED),
+            ),
+        )
+
+        report_stats = reports.aggregate(
+            total=Count("id"),
+            draft=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.DRAFT),
+            ),
+            submitted=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.SUBMITTED),
+            ),
+            reviewed=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.REVIEWED),
+            ),
+            needs_revision=Count(
+                "id",
+                filter=Q(status=DailyReport.Status.NEEDS_REVISION),
+            ),
+        )
+
         return Response({
             "role": membership.role,
             "organization": organization.name,
@@ -313,33 +414,11 @@ class DashboardView(APIView):
                 "department": employee.department.name if employee.department else None,
             },
             "attendance": {
-                "total_records": attendance.count(),
-                "present": attendance.filter(
-                    status=Attendance.Status.PRESENT
-                ).count(),
-                "late": attendance.filter(
-                    status=Attendance.Status.LATE
-                ).count(),
-                "absent": attendance.filter(
-                    status=Attendance.Status.ABSENT
-                ).count(),
-                "today": (
-                    attendance.filter(date=today)
-                    .values("status", "clock_in", "clock_out")
-                    .first()
-                ),
+                **attendance_stats,
+                "today": today_attendance,
             },
             "tasks": {
-                "total": assignments.count(),
-                "pending": assignments.filter(
-                    status=TaskAssignment.Status.PENDING
-                ).count(),
-                "in_progress": assignments.filter(
-                    status=TaskAssignment.Status.IN_PROGRESS
-                ).count(),
-                "completed": assignments.filter(
-                    status=TaskAssignment.Status.COMPLETED
-                ).count(),
+                **task_stats,
                 "upcoming": [
                     {
                         "id": str(assignment.id),
@@ -353,7 +432,7 @@ class DashboardView(APIView):
                 ],
             },
             "daily_reports": {
-                "total": reports.count(),
+                **report_stats,
                 "today": (
                     {
                         "id": str(today_report.id),
@@ -362,17 +441,5 @@ class DashboardView(APIView):
                     }
                     if today_report else None
                 ),
-                "draft": reports.filter(
-                    status=DailyReport.Status.DRAFT
-                ).count(),
-                "submitted": reports.filter(
-                    status=DailyReport.Status.SUBMITTED
-                ).count(),
-                "reviewed": reports.filter(
-                    status=DailyReport.Status.REVIEWED
-                ).count(),
-                "needs_revision": reports.filter(
-                    status=DailyReport.Status.NEEDS_REVISION
-                ).count(),
             },
         })
