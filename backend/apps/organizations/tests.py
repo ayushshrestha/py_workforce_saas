@@ -509,3 +509,23 @@ class OrganizationRegistrationTests(TestCase):
 
         self.assertEqual(responses[:5], [201, 201, 201, 201, 201])
         self.assertEqual(responses[5], 429)
+
+    def test_registration_normalizes_email_to_lowercase(self):
+        payload = {
+            **self.payload,
+            "email": "NEW.OWNER@EXAMPLE.COM",
+        }
+
+        response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+
+        self.assertTrue(
+            User.objects.filter(
+                email="new.owner@example.com"
+            ).exists()
+        )

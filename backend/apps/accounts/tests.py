@@ -39,3 +39,34 @@ class LoginRateLimitTests(TestCase):
 
         self.assertEqual(responses[:10], [400] * 10)
         self.assertEqual(responses[10], 429)
+
+class LoginEmailNormalizationTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/login/"
+
+        User.objects.create_user(
+            email="login.test@example.com",
+            password="StrongPassword123!",
+        )
+
+    def test_login_accepts_uppercase_email(self):
+        response = self.client.post(
+            self.url,
+            {
+                "email": "LOGIN.TEST@EXAMPLE.COM",
+                "password": "StrongPassword123!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data["user"]["email"],
+            "login.test@example.com",
+        )
+        self.assertIn("access", response.data["tokens"])
+        self.assertIn("refresh", response.data["tokens"])

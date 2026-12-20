@@ -18,10 +18,13 @@ class OrganizationRegistrationSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=8)
 
     def validate_email(self, value):
+        value = value.strip().lower()
+
         if User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError(
                 "An account with this email already exists."
             )
+
         return value
 
     @transaction.atomic

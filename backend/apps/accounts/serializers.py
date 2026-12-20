@@ -10,6 +10,9 @@ class LoginSerializer(serializers.Serializer):
         trim_whitespace=False
     )
 
+    def validate_email(self, value):
+        return value.strip().lower()
+
     def validate(self, attrs):
         email = attrs.get("email")
         password = attrs.get("password")
