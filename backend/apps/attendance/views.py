@@ -20,6 +20,9 @@ from .serializers import AttendanceSerializer
 class AttendanceBaseView:
 
     def get_membership(self):
+        if hasattr(self, "_membership"):
+            return self._membership
+
         organization_id = self.request.query_params.get("organization_id")
 
         if not organization_id:
@@ -38,7 +41,27 @@ class AttendanceBaseView:
                 "You do not have access to this organization."
             )
 
+        self._membership = membership
         return membership
+
+    def get_employee(self, membership=None):
+        if hasattr(self, "_employee"):
+            return self._employee
+
+        membership = membership or self.get_membership()
+
+        employee = Employee.objects.filter(
+            user=self.request.user,
+            organization=membership.organization,
+        ).first()
+
+        if not employee:
+            raise PermissionDenied(
+                "No employee profile is linked to this account."
+            )
+
+        self._employee = employee
+        return employee
 
 
 class AttendanceListCreateView(AttendanceBaseView, generics.ListCreateAPIView):
@@ -56,16 +79,7 @@ class AttendanceListCreateView(AttendanceBaseView, generics.ListCreateAPIView):
 
         # Role-based restrictions.
         if membership.role == Membership.Role.EMPLOYEE:
-            employee = Employee.objects.filter(
-                user=self.request.user,
-                organization=membership.organization,
-            ).first()
-
-            if not employee:
-                raise PermissionDenied(
-                    "No employee profile is linked to this account."
-                )
-
+            employee = self.get_employee(membership)
             queryset = queryset.filter(employee=employee)
 
         elif membership.role == Membership.Role.MANAGER:
@@ -206,15 +220,7 @@ class ClockInView(AttendanceBaseView, APIView):
     def post(self, request):
         membership = self.get_membership()
 
-        employee = Employee.objects.filter(
-            user=request.user,
-            organization=membership.organization,
-        ).first()
-
-        if not employee:
-            raise PermissionDenied(
-                "No employee profile is linked to this account."
-            )
+        employee = self.get_employee(membership)
 
         today = timezone.localdate()
 
@@ -250,15 +256,7 @@ class ClockOutView(AttendanceBaseView, APIView):
     def post(self, request):
         membership = self.get_membership()
 
-        employee = Employee.objects.filter(
-            user=request.user,
-            organization=membership.organization,
-        ).first()
-
-        if not employee:
-            raise PermissionDenied(
-                "No employee profile is linked to this account."
-            )
+        employee = self.get_employee(membership)
 
         attendance = Attendance.objects.filter(
             organization=membership.organization,
@@ -317,16 +315,7 @@ class MyAttendanceHistoryView(AttendanceBaseView, generics.ListAPIView):
 
         # Employees can only see their own attendance.
         elif membership.role == Membership.Role.EMPLOYEE:
-            employee = Employee.objects.filter(
-                user=self.request.user,
-                organization=membership.organization,
-            ).first()
-
-            if not employee:
-                raise PermissionDenied(
-                    "No employee profile is linked to this account."
-                )
-
+            employee = self.get_employee(membership)
             queryset = queryset.filter(employee=employee)
 
         return queryset
@@ -338,15 +327,7 @@ class MyAttendanceSummaryView(AttendanceBaseView, APIView):
     def get(self, request):
         membership = self.get_membership()
 
-        employee = Employee.objects.filter(
-            user=request.user,
-            organization=membership.organization,
-        ).first()
-
-        if not employee:
-            raise PermissionDenied(
-                "No employee profile is linked to this account."
-            )
+        employee = self.get_employee(membership)
 
         try:
             year = int(
