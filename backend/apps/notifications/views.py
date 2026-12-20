@@ -1,4 +1,4 @@
-
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -17,6 +17,9 @@ class NotificationBaseView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get_membership(self):
+        if hasattr(self, "_membership"):
+            return self._membership
+
         organization_id = self.request.query_params.get("organization_id")
 
         if not organization_id:
@@ -44,7 +47,8 @@ class NotificationBaseView(APIView):
                 "You do not have access to this organization."
             )
 
-        return membership
+        self._membership = membership
+        return self._membership
 
     def get_notification_queryset(self):
         membership = self.get_membership()
@@ -99,9 +103,11 @@ class NotificationListView(NotificationBaseView):
 
         queryset = queryset.order_by(*ordering.split(","))
 
-        unread_count = self.get_notification_queryset().filter(
-            is_read=False
-        ).count()
+        counts = self.get_notification_queryset().aggregate(
+            unread=Count("id", filter=Q(is_read=False)),
+        )
+
+        unread_count = counts["unread"]
 
         serializer = NotificationSerializer(
             queryset,
