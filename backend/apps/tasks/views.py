@@ -24,6 +24,10 @@ from .serializers import (
 class TaskBaseView:
 
     def get_membership(self):
+
+        if hasattr(self, "_membership"):
+            return self._membership
+
         organization_id = self.request.query_params.get(
             "organization_id"
         )
@@ -53,7 +57,36 @@ class TaskBaseView:
                 "You do not have access to this organization."
             )
 
-        return membership
+        self._membership = membership
+        return self._membership
+
+    def get_task_employee(self, membership):
+        if not hasattr(self, "_task_employee"):
+            self._task_employee = Employee.objects.filter(
+                user=self.request.user,
+                organization=membership.organization,
+            ).first()
+
+        return self._task_employee
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+
+        membership = self.get_membership()
+
+        context["task_membership"] = membership
+        context["task_employee"] = None
+        context["task_branch_ids"] = set()
+
+        if membership.role == Membership.Role.EMPLOYEE:
+            context["task_employee"] = self.get_task_employee(membership)
+
+        elif membership.role == Membership.Role.MANAGER:
+            context["task_branch_ids"] = set(
+                membership.branches.values_list("id", flat=True)
+            )
+
+        return context
 
     def get_task_queryset(self):
         membership = self.get_membership()
@@ -117,7 +150,7 @@ class TaskListCreateView(
     ]
     ordering = ["-created_at"]
 
-    
+
     def get_queryset(self):
         membership = self.get_membership()
 
@@ -140,10 +173,7 @@ class TaskListCreateView(
 
         # Employee visibility
         if membership.role == Membership.Role.EMPLOYEE:
-            employee_profile = Employee.objects.filter(
-                user=self.request.user,
-                organization=membership.organization,
-            ).first()
+            employee_profile = self.get_task_employee(membership)
 
             if not employee_profile:
                 raise PermissionDenied(

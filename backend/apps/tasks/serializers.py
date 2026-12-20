@@ -85,43 +85,63 @@ class TaskSerializer(serializers.ModelSerializer):
     def get_created_by_email(self, obj):
         return obj.created_by.email
 
-    
     def get_visible_assignments(self, obj):
-        request = self.context.get("request")
 
-        queryset = obj.assignments.select_related(
-            "employee"
-        )
+        cached = getattr(obj, "_visible_assignments_cache", None)
+
+        if cached is not None:
+            return cached
+
+        request = self.context.get("request")
+        membership = self.context.get("task_membership")
 
         if not request or not request.user.is_authenticated:
-            return queryset.none()
-
-        membership = Membership.objects.filter(
-            organization=obj.organization,
-            user=request.user,
-            is_active=True,
-        ).prefetch_related("branches").first()
+            return []
 
         if not membership:
-            return queryset.none()
+            return []
 
-        if membership.role == Membership.Role.EMPLOYEE:
-            employee = Employee.objects.filter(
-                organization=obj.organization,
-                user=request.user,
-            ).first()
+        # Reuse assignments already loaded by prefetch_related().
+        prefetched = getattr(
+            obj,
+            "_prefetched_objects_cache",
+            {}
+        )
 
-            if not employee:
-                return queryset.none()
-
-            return queryset.filter(employee=employee)
-
-        if membership.role == Membership.Role.MANAGER:
-            return queryset.filter(
-                employee__branch__in=membership.branches.all()
+        if "assignments" in prefetched:
+            assignments = list(prefetched["assignments"])
+        else:
+            assignments = list(
+                obj.assignments.select_related("employee")
             )
 
-        return queryset
+        if membership.role == Membership.Role.EMPLOYEE:
+            employee = self.context.get("task_employee")
+
+            if not employee:
+                obj._visible_assignments_cache = []
+            else:
+                obj._visible_assignments_cache = [
+                    assignment
+                    for assignment in assignments
+                    if assignment.employee_id == employee.id
+                ]
+
+            return obj._visible_assignments_cache
+
+        if membership.role == Membership.Role.MANAGER:
+            branch_ids = self.context.get("task_branch_ids", set())
+
+            obj._visible_assignments_cache = [
+                assignment
+                for assignment in assignments
+                if assignment.employee.branch_id in branch_ids
+            ]
+
+            return obj._visible_assignments_cache
+
+        obj._visible_assignments_cache = assignments
+        return obj._visible_assignments_cache
 
     def get_assignments(self, obj):
         assignments = self.get_visible_assignments(obj)
@@ -133,8 +153,7 @@ class TaskSerializer(serializers.ModelSerializer):
         ).data
 
     def get_assignment_count(self, obj):
-        return self.get_visible_assignments(obj).count()
-
+        return len(self.get_visible_assignments(obj))
 
     def validate(self, attrs):
 
