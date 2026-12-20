@@ -109,14 +109,7 @@ class EmployeeSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
-        request = self.context["request"]
-        organization_id = request.query_params.get("organization_id")
-
-        membership = Membership.objects.filter(
-            organization_id=organization_id,
-            user=request.user,
-            is_active=True,
-        ).select_related("organization").first()
+        membership = self.context.get("membership")
 
         if not membership:
             raise serializers.ValidationError(

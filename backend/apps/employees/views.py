@@ -39,6 +39,9 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
     ordering = ["employee_id"]
 
     def get_membership(self):
+        if hasattr(self, "_membership"):
+            return self._membership
+
         organization_id = self.request.query_params.get("organization_id")
 
         if not organization_id:
@@ -57,10 +60,8 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
                 "You do not have access to this organization."
             )
 
-        return membership
-
-
-        
+        self._membership = membership
+        return self._membership
     
     def get_queryset(self):
         membership = self.get_membership()
@@ -161,7 +162,10 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
 
         return queryset
 
-
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["membership"] = self.get_membership()
+        return context
 
     def perform_create(self, serializer):
         membership = self.get_membership()
@@ -206,7 +210,7 @@ class MyProfileView(APIView):
             organization_id=organization_id,
             user=request.user,
             is_active=True,
-        ).first()
+        ).select_related("organization").first()
 
         if not membership:
             raise PermissionDenied(
@@ -214,7 +218,7 @@ class MyProfileView(APIView):
             )
 
         employee = Employee.objects.filter(
-            user=request.user,
+            user=self.request.user,
             organization=membership.organization,
         ).select_related(
             "organization",
@@ -298,6 +302,9 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
     http_method_names = ["get", "patch", "head", "options"]
 
     def get_membership(self):
+        if hasattr(self, "_membership"):
+            return self._membership
+
         organization_id = self.request.query_params.get("organization_id")
 
         if not organization_id:
@@ -316,9 +323,13 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
                 "You do not have access to this organization."
             )
 
-        return membership
+        self._membership = membership
+        return self._membership
 
-
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["membership"] = self.get_membership()
+        return context
         
     def get_queryset(self):
         membership = self.get_membership()
