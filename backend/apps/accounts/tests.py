@@ -211,3 +211,114 @@ class LogoutTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+class ChangePasswordTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/change-password/"
+
+        self.user = User.objects.create_user(
+            email="change.password@example.com",
+            password="StrongPassword123!",
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+    def test_user_can_change_password(self):
+        response = self.client.post(
+            self.url,
+            {
+                "current_password": "StrongPassword123!",
+                "new_password": "DifferentStrongPass987!",
+                "confirm_new_password": "DifferentStrongPass987!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            self.user.check_password("DifferentStrongPass987!")
+        )
+        self.assertFalse(
+            self.user.check_password("StrongPassword123!")
+        )
+
+    def test_change_password_rejects_incorrect_current_password(self):
+        response = self.client.post(
+            self.url,
+            {
+                "current_password": "WrongPassword123!",
+                "new_password": "DifferentStrongPass987!",
+                "confirm_new_password": "DifferentStrongPass987!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_change_password_rejects_mismatched_passwords(self):
+        response = self.client.post(
+            self.url,
+            {
+                "current_password": "StrongPassword123!",
+                "new_password": "DifferentStrongPass987!",
+                "confirm_new_password": "AnotherStrongPass987!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_change_password_rejects_weak_password(self):
+        response = self.client.post(
+            self.url,
+            {
+                "current_password": "StrongPassword123!",
+                "new_password": "123",
+                "confirm_new_password": "123",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_change_password_requires_authentication(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_password": "StrongPassword123!",
+                "new_password": "DifferentStrongPass987!",
+                "confirm_new_password": "DifferentStrongPass987!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_password_change_blacklists_existing_refresh_tokens(self):
+        refresh_token = str(RefreshToken.for_user(self.user))
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_password": "StrongPassword123!",
+                "new_password": "DifferentStrongPass987!",
+                "confirm_new_password": "DifferentStrongPass987!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        refresh_response = self.client.post(
+            "/api/accounts/token/refresh/",
+            {"refresh": refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(refresh_response.status_code, 401)
