@@ -4,7 +4,7 @@ from django.core.cache import cache
 from django.test import TestCase
 
 from rest_framework.test import APIClient
-
+from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
 
@@ -70,3 +70,59 @@ class LoginEmailNormalizationTests(TestCase):
         )
         self.assertIn("access", response.data["tokens"])
         self.assertIn("refresh", response.data["tokens"])
+
+class TokenRefreshTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/token/refresh/"
+
+        self.user = User.objects.create_user(
+            email="refresh.test@example.com",
+            password="StrongPassword123!",
+        )
+
+        self.refresh_token = str(
+            RefreshToken.for_user(self.user)
+        )
+
+    def test_refresh_returns_new_access_and_refresh_tokens(self):
+        response = self.client.post(
+            self.url,
+            {"refresh": self.refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+        self.assertNotEqual(
+            response.data["refresh"],
+            self.refresh_token,
+        )
+
+    def test_old_refresh_token_is_blacklisted_after_rotation(self):
+        self.client.post(
+            self.url,
+            {"refresh": self.refresh_token},
+            format="json",
+        )
+
+        response = self.client.post(
+            self.url,
+            {"refresh": self.refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_invalid_refresh_token_is_rejected(self):
+        response = self.client.post(
+            self.url,
+            {"refresh": "invalid-token"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
