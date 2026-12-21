@@ -13,6 +13,7 @@ from .serializers import (
     LoginSerializer,
     PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer,
+    ResendVerificationEmailSerializer,
 )
 
 class LoginView(generics.GenericAPIView):
@@ -147,5 +148,26 @@ class EmailVerificationView(generics.GenericAPIView):
 
         return Response(
             {"message": "Email verified successfully. You can now log in."},
+            status=status.HTTP_200_OK,
+        )
+
+class ResendVerificationEmailView(generics.GenericAPIView):
+    serializer_class = ResendVerificationEmailSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "resend_verification"
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(
+            {
+                "message": (
+                    "If an unverified account exists with this email, "
+                    "a verification link has been sent."
+                )
+            },
             status=status.HTTP_200_OK,
         )

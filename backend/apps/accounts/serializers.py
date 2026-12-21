@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -159,6 +160,27 @@ class EmailVerificationSerializer(serializers.Serializer):
         user.save(update_fields=["is_active"])
 
         return user
+
+
+class ResendVerificationEmailSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def save(self, **kwargs):
+        email = self.validated_data["email"]
+
+        user = get_user_model().objects.filter(
+            email__iexact=email,
+            is_active=False,
+        ).first()
+
+        if user:
+            transaction.on_commit(
+                lambda: send_verification_email(user),
+                robust=True,
+            )
 
 class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()

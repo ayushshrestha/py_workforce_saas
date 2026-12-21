@@ -5,6 +5,7 @@ from django.core import mail
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
+from django.test import override_settings
 
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -595,3 +596,78 @@ class EmailVerificationTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+)
+class ResendVerificationEmailTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/resend-verification/"
+
+        self.user = User.objects.create_user(
+            email="resend.test@example.com",
+            password="StrongPassword123!",
+            is_active=False,
+        )
+
+    def test_resend_sends_verification_email(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                self.url,
+                {"email": self.user.email},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            [self.user.email],
+        )
+        self.assertIn(
+            "/verify-email?uid=",
+            mail.outbox[0].body,
+        )
+
+    def test_unknown_email_returns_generic_response(self):
+        response = self.client.post(
+            self.url,
+            {"email": "unknown@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_active_user_does_not_receive_email(self):
+        self.user.is_active = True
+        self.user.save(update_fields=["is_active"])
+
+        response = self.client.post(
+            self.url,
+            {"email": self.user.email},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_email_is_normalized(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                self.url,
+                {"email": "  RESEND.TEST@EXAMPLE.COM  "},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            [self.user.email],
+        )

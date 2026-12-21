@@ -9,6 +9,7 @@ from .views import (
     LogoutView,
     PasswordResetRequestView,
     PasswordResetConfirmView,
+    ResendVerificationEmailView,
 )
 
 urlpatterns = [
@@ -38,5 +39,10 @@ urlpatterns = [
         "verify-email/",
         EmailVerificationView.as_view(),
         name="verify_email",
+    ),
+    path(
+        "resend-verification/",
+        ResendVerificationEmailView.as_view(),
+        name="resend_verification",
     ),
 ]
