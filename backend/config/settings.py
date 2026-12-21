@@ -77,6 +77,11 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=[],
 )
 
+FRONTEND_URL = env(
+    "FRONTEND_URL",
+    default="http://localhost:3000",
+)
+
 CSRF_TRUSTED_ORIGINS = env.list(
     "CSRF_TRUSTED_ORIGINS",
     default=[],
@@ -210,29 +215,27 @@ STORAGES = {
 
 # Email configuration
 
+
+# Email configuration
+
+# Email
+# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
+
 if DEBUG:
-    # Local development: print emails in terminal
-    MAILERS = {
-        "default": {
-            "BACKEND": "django.core.mail.backends.console.EmailBackend",
-        },
-    }
+    EMAIL_BACKEND = (
+        "django.core.mail.backends.console.EmailBackend"
+    )
 else:
-    # Production: send emails through SMTP
-    MAILERS = {
-        "default": {
-            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
-            "OPTIONS": {
-                "host": env("EMAIL_HOST"),
-                "port": env.int("EMAIL_PORT", default=587),
-                "username": env("EMAIL_HOST_USER"),
-                "password": env("EMAIL_HOST_PASSWORD"),
-                "use_tls": env.bool("EMAIL_USE_TLS", default=True),
-                "use_ssl": env.bool("EMAIL_USE_SSL", default=False),
-                "timeout": 20,
-            },
-        },
-    }
+    EMAIL_BACKEND = (
+        "django.core.mail.backends.smtp.EmailBackend"
+    )
+    EMAIL_HOST = env("EMAIL_HOST")
+    EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+    EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+    EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+    EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+    EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+    EMAIL_TIMEOUT = 20
 
 DEFAULT_FROM_EMAIL = env(
     "DEFAULT_FROM_EMAIL",
@@ -240,8 +243,6 @@ DEFAULT_FROM_EMAIL = env(
 )
 
 AUTH_USER_MODEL = "accounts.User"
-
-
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -260,6 +261,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": "10/min",
         "registration": "5/hour",
+        "password_reset": "5/hour",
+        "password_reset_confirm": "10/hour",
     },
 }
 

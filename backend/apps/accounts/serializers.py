@@ -1,5 +1,13 @@
-from django.contrib.auth import authenticate
+from django.conf import settings
+from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import (
+    urlsafe_base64_decode,
+    urlsafe_base64_encode,
+)
 from rest_framework import serializers
 from rest_framework_simplejwt.token_blacklist.models import (
     BlacklistedToken,
@@ -80,6 +88,103 @@ class ChangePasswordSerializer(serializers.Serializer):
 
     def save(self, **kwargs):
         user = self.context["request"].user
+
+        user.set_password(self.validated_data["new_password"])
+        user.save(update_fields=["password"])
+
+        outstanding_tokens = OutstandingToken.objects.filter(
+            user=user,
+        )
+
+        for token in outstanding_tokens:
+            BlacklistedToken.objects.get_or_create(token=token)
+
+        return user
+
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def save(self, **kwargs):
+        email = self.validated_data["email"]
+
+        user = get_user_model().objects.filter(
+            email__iexact=email,
+            is_active=True,
+        ).first()
+
+        if user and user.has_usable_password():
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+
+            reset_url = (
+                f"{settings.FRONTEND_URL.rstrip('/')}"
+                f"/reset-password?uid={uid}&token={token}"
+            )
+
+            send_mail(
+                subject="Reset your Workforce SaaS password",
+                message=(
+                    "We received a request to reset your password.\n\n"
+                    f"Reset your password using this link:\n{reset_url}\n\n"
+                    "If you did not request this, ignore this email."
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=False,
+            )
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+    confirm_new_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+    def validate(self, attrs):
+        try:
+            uid = force_str(urlsafe_base64_decode(attrs["uid"]))
+            user = get_user_model().objects.get(pk=uid)
+        except (
+            ValueError,
+            TypeError,
+            OverflowError,
+            get_user_model().DoesNotExist,
+        ):
+            raise serializers.ValidationError(
+                {"token": "Invalid or expired password reset link."}
+            )
+
+        if not user.is_active or not default_token_generator.check_token(
+            user,
+            attrs["token"],
+        ):
+            raise serializers.ValidationError(
+                {"token": "Invalid or expired password reset link."}
+            )
+
+        if attrs["new_password"] != attrs["confirm_new_password"]:
+            raise serializers.ValidationError({
+                "confirm_new_password": "New passwords do not match."
+            })
+
+        validate_password(attrs["new_password"], user=user)
+
+        attrs["user"] = user
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.validated_data["user"]
 
         user.set_password(self.validated_data["new_password"])
         user.save(update_fields=["password"])

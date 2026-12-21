@@ -1,4 +1,7 @@
-
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+from django.core import mail
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
@@ -7,7 +10,6 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
-
 
 class LoginRateLimitTests(TestCase):
 
@@ -310,6 +312,164 @@ class ChangePasswordTests(TestCase):
                 "new_password": "DifferentStrongPass987!",
                 "confirm_new_password": "DifferentStrongPass987!",
             },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        refresh_response = self.client.post(
+            "/api/accounts/token/refresh/",
+            {"refresh": refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(refresh_response.status_code, 401)
+
+
+class PasswordResetRequestTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+        mail.outbox.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/password-reset/"
+
+        self.user = User.objects.create_user(
+            email="reset.test@example.com",
+            password="StrongPassword123!",
+        )
+
+    def test_password_reset_sends_email_for_existing_user(self):
+        response = self.client.post(
+            self.url,
+            {"email": self.user.email},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            [self.user.email],
+        )
+        self.assertIn("reset-password", mail.outbox[0].body)
+
+    def test_password_reset_does_not_reveal_unknown_email(self):
+        response = self.client.post(
+            self.url,
+            {"email": "unknown@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertIn("If an account exists", response.data["message"])
+
+
+class PasswordResetConfirmTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/password-reset/confirm/"
+
+        self.user = User.objects.create_user(
+            email="confirm.reset@example.com",
+            password="StrongPassword123!",
+        )
+
+        self.uid = urlsafe_base64_encode(
+            force_bytes(self.user.pk)
+        )
+        self.token = default_token_generator.make_token(self.user)
+
+        self.valid_payload = {
+            "uid": self.uid,
+            "token": self.token,
+            "new_password": "NewStrongPassword987!",
+            "confirm_new_password": "NewStrongPassword987!",
+        }
+
+    def test_user_can_reset_password(self):
+        response = self.client.post(
+            self.url,
+            self.valid_payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.user.refresh_from_db()
+        self.assertTrue(
+            self.user.check_password("NewStrongPassword987!")
+        )
+
+    def test_reset_token_cannot_be_reused(self):
+        self.client.post(
+            self.url,
+            self.valid_payload,
+            format="json",
+        )
+
+        response = self.client.post(
+            self.url,
+            self.valid_payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_password_reset_rejects_invalid_token(self):
+        payload = {
+            **self.valid_payload,
+            "token": "invalid-token",
+        }
+
+        response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_password_reset_rejects_mismatched_passwords(self):
+        payload = {
+            **self.valid_payload,
+            "confirm_new_password": "AnotherStrongPassword987!",
+        }
+
+        response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_password_reset_rejects_weak_password(self):
+        payload = {
+            **self.valid_payload,
+            "new_password": "123",
+            "confirm_new_password": "123",
+        }
+
+        response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_password_reset_blacklists_existing_refresh_tokens(self):
+        refresh_token = str(RefreshToken.for_user(self.user))
+
+        response = self.client.post(
+            self.url,
+            self.valid_payload,
             format="json",
         )
 
