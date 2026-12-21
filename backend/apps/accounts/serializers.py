@@ -101,7 +101,64 @@ class ChangePasswordSerializer(serializers.Serializer):
 
         return user
 
+def send_verification_email(user):
+    uid = urlsafe_base64_encode(force_bytes(user.pk))
+    token = default_token_generator.make_token(user)
 
+    verification_url = (
+        f"{settings.FRONTEND_URL.rstrip('/')}"
+        f"/verify-email?uid={uid}&token={token}"
+    )
+
+    send_mail(
+        subject="Verify your Workforce SaaS email",
+        message=(
+            "Welcome to Workforce SaaS!\n\n"
+            "Please verify your email address using this link:\n"
+            f"{verification_url}\n\n"
+            "If you did not create this account, ignore this email."
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+    )
+
+
+class EmailVerificationSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+
+    def validate(self, attrs):
+        try:
+            uid = force_str(urlsafe_base64_decode(attrs["uid"]))
+            user = get_user_model().objects.get(pk=uid)
+        except (
+            ValueError,
+            TypeError,
+            OverflowError,
+            get_user_model().DoesNotExist,
+        ):
+            raise serializers.ValidationError({
+                "token": "Invalid or expired verification link."
+            })
+
+        if user.is_active or not default_token_generator.check_token(
+            user,
+            attrs["token"],
+        ):
+            raise serializers.ValidationError({
+                "token": "Invalid or expired verification link."
+            })
+
+        attrs["user"] = user
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.validated_data["user"]
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+
+        return user
 
 class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()

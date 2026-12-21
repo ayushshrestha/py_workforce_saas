@@ -73,6 +73,25 @@ class LoginEmailNormalizationTests(TestCase):
         self.assertIn("access", response.data["tokens"])
         self.assertIn("refresh", response.data["tokens"])
 
+    def test_unverified_user_cannot_login(self):
+        user = User.objects.get(
+            email="login.test@example.com"
+        )
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+
+        response = self.client.post(
+            self.url,
+            {
+                "email": "login.test@example.com",
+                "password": "StrongPassword123!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn("tokens", response.data)
+
 class TokenRefreshTests(TestCase):
 
     def setUp(self):
@@ -482,3 +501,97 @@ class PasswordResetConfirmTests(TestCase):
         )
 
         self.assertEqual(refresh_response.status_code, 401)
+
+class EmailVerificationTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/verify-email/"
+
+        self.user = User.objects.create_user(
+            email="verify.test@example.com",
+            password="StrongPassword123!",
+            is_active=False,
+        )
+
+        self.uid = urlsafe_base64_encode(
+            force_bytes(self.user.pk)
+        )
+
+        self.token = default_token_generator.make_token(
+            self.user
+        )
+
+    def test_email_verification_activates_user(self):
+        response = self.client.post(
+            self.url,
+            {
+                "uid": self.uid,
+                "token": self.token,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+        self.assertEqual(
+            response.data["message"],
+            "Email verified successfully. You can now log in.",
+        )
+
+    def test_verification_token_cannot_be_reused(self):
+        payload = {
+            "uid": self.uid,
+            "token": self.token,
+        }
+
+        first_response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        second_response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(first_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 400)
+
+    def test_invalid_verification_token_is_rejected(self):
+        response = self.client.post(
+            self.url,
+            {
+                "uid": self.uid,
+                "token": "invalid-token",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+    def test_unknown_user_is_rejected(self):
+        invalid_uid = urlsafe_base64_encode(
+            force_bytes("999999")
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "uid": invalid_uid,
+                "token": self.token,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)

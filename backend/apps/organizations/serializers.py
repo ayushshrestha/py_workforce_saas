@@ -1,4 +1,4 @@
-
+from apps.accounts.serializers import send_verification_email
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils.text import slugify
@@ -38,6 +38,7 @@ class OrganizationRegistrationSerializer(serializers.Serializer):
             email=email,
             password=password,
             first_name=owner_name,
+            is_active=False,
         )
 
         organization = Organization.objects.create(
@@ -49,6 +50,12 @@ class OrganizationRegistrationSerializer(serializers.Serializer):
             organization=organization,
             user=user,
             role=Membership.Role.OWNER,
+        )
+
+
+        transaction.on_commit(
+            lambda: send_verification_email(user),
+            robust=True,
         )
 
         return {

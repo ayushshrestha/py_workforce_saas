@@ -263,6 +263,7 @@ REST_FRAMEWORK = {
         "registration": "5/hour",
         "password_reset": "5/hour",
         "password_reset_confirm": "10/hour",
+        "email_verification": "10/hour",
     },
 }
 

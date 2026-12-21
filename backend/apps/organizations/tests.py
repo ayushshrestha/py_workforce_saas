@@ -1,6 +1,6 @@
-
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core import mail
+from django.test import TestCase, override_settings
 from django.core.cache import cache
 
 from rest_framework.test import APIClient
@@ -26,22 +26,22 @@ class OrganizationRegistrationTests(TestCase):
             "password": "StrongPassword123!",
         }
 
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    )
+
     def test_registration_creates_organization_and_owner(self):
-        response = self.client.post(
-            self.url,
-            self.payload,
-            format="json",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                self.url,
+                self.payload,
+                format="json",
+            )
 
         self.assertEqual(response.status_code, 201)
 
-        user = User.objects.get(
-            email="new.owner@example.com"
-        )
-
-        organization = Organization.objects.get(
-            name="Test Pharmacy"
-        )
+        user = User.objects.get(email="new.owner@example.com")
+        organization = Organization.objects.get(name="Test Pharmacy")
 
         membership = Membership.objects.get(
             organization=organization,
@@ -51,6 +51,7 @@ class OrganizationRegistrationTests(TestCase):
         self.assertEqual(user.first_name, "Test Owner")
         self.assertTrue(user.check_password("StrongPassword123!"))
         self.assertNotEqual(user.password, "StrongPassword123!")
+        self.assertFalse(user.is_active)
 
         self.assertEqual(organization.created_by, user)
         self.assertEqual(organization.slug, "test-pharmacy")
@@ -58,8 +59,17 @@ class OrganizationRegistrationTests(TestCase):
         self.assertEqual(membership.role, Membership.Role.OWNER)
         self.assertTrue(membership.is_active)
 
-        self.assertIn("access", response.data["tokens"])
-        self.assertIn("refresh", response.data["tokens"])
+        self.assertNotIn("tokens", response.data)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            ["new.owner@example.com"],
+        )
+        self.assertIn(
+            "/verify-email?uid=",
+            mail.outbox[0].body,
+        )
 
     def test_registration_rejects_existing_email(self):
         existing_user = User.objects.create_user(

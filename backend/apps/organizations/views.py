@@ -1,8 +1,6 @@
-
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.throttling import ScopedRateThrottle
 
 from .serializers import OrganizationRegistrationSerializer
@@ -23,11 +21,9 @@ class OrganizationRegistrationView(generics.GenericAPIView):
         user = result["user"]
         organization = result["organization"]
 
-        refresh = RefreshToken.for_user(user)
-
         return Response(
             {
-                "message": "Organization registered successfully.",
+                "message": "Registration successful. Please check your email to verify your account.",
                 "user": {
                     "id": str(user.id),
                     "email": user.email,
@@ -37,10 +33,6 @@ class OrganizationRegistrationView(generics.GenericAPIView):
                     "id": str(organization.id),
                     "name": organization.name,
                     "slug": organization.slug,
-                },
-                "tokens": {
-                    "refresh": str(refresh),
-                    "access": str(refresh.access_token),
                 },
             },
             status=status.HTTP_201_CREATED,
