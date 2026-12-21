@@ -126,3 +126,88 @@ class TokenRefreshTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 401)
+
+class LogoutTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.url = "/api/accounts/logout/"
+
+        self.user = User.objects.create_user(
+            email="logout.test@example.com",
+            password="StrongPassword123!",
+        )
+
+        self.other_user = User.objects.create_user(
+            email="other.logout@example.com",
+            password="StrongPassword123!",
+        )
+
+        self.refresh_token = str(
+            RefreshToken.for_user(self.user)
+        )
+
+        self.other_refresh_token = str(
+            RefreshToken.for_user(self.other_user)
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+    def test_logout_blacklists_refresh_token(self):
+        response = self.client.post(
+            self.url,
+            {"refresh": self.refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data["message"],
+            "Logout successful.",
+        )
+
+        refresh_response = self.client.post(
+            "/api/accounts/token/refresh/",
+            {"refresh": self.refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(refresh_response.status_code, 401)
+
+    def test_logout_requires_refresh_token(self):
+        response = self.client.post(
+            self.url,
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_logout_rejects_invalid_refresh_token(self):
+        response = self.client.post(
+            self.url,
+            {"refresh": "invalid-token"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_user_cannot_logout_another_users_token(self):
+        response = self.client.post(
+            self.url,
+            {"refresh": self.other_refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_logout_rejects_non_string_refresh_token(self):
+        response = self.client.post(
+            self.url,
+            {"refresh": ["invalid-token"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
