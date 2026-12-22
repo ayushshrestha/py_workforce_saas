@@ -5,7 +5,7 @@ from django.core.cache import cache
 
 from rest_framework.test import APIClient
 
-from .models import Organization, Membership
+from .models import Organization, Membership, Branch
 
 
 User = get_user_model()
@@ -537,5 +537,291 @@ class OrganizationRegistrationTests(TestCase):
         self.assertTrue(
             User.objects.filter(
                 email="new.owner@example.com"
+            ).exists()
+        )
+
+class BranchOrganizationIsolationTests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+        self.url = "/api/organizations/branches/"
+
+        self.user_a = User.objects.create_user(
+            email="owner_a@example.com",
+            password="StrongPassword123!",
+        )
+        self.user_b = User.objects.create_user(
+            email="owner_b@example.com",
+            password="StrongPassword123!",
+        )
+
+        self.org_a = Organization.objects.create(
+            name="Organization A",
+        )
+        self.org_b = Organization.objects.create(
+            name="Organization B",
+        )
+
+        Membership.objects.create(
+            organization=self.org_a,
+            user=self.user_a,
+            role=Membership.Role.OWNER,
+        )
+        Membership.objects.create(
+            organization=self.org_b,
+            user=self.user_b,
+            role=Membership.Role.OWNER,
+        )
+
+        self.branch_b = Branch.objects.create(
+            organization=self.org_b,
+            name="Organization B Main Branch",
+            code="B001",
+        )
+
+    def test_user_cannot_retrieve_another_organizations_branch(self):
+        self.client.force_authenticate(user=self.user_a)
+
+        response = self.client.get(
+            f"{self.url}{self.branch_b.id}/",
+            {"organization_id": str(self.org_a.id)},
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_user_cannot_list_another_organizations_branches(self):
+        self.client.force_authenticate(user=self.user_a)
+
+        response = self.client.get(
+            self.url,
+            {"organization_id": str(self.org_a.id)},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        branch_ids = [
+            str(branch["id"])
+            for branch in response.data["results"]
+        ]
+
+        self.assertNotIn(str(self.branch_b.id), branch_ids)
+
+    def test_user_cannot_update_or_delete_another_organizations_branch(self):
+        self.client.force_authenticate(user=self.user_a)
+
+        detail_url = f"{self.url}{self.branch_b.id}/"
+        params = {"organization_id": str(self.org_a.id)}
+
+        update_response = self.client.patch(
+            detail_url,
+            {"name": "Unauthorized Update"},
+            data_format="json",
+            query_params=params,
+        )
+
+        self.assertEqual(update_response.status_code, 404)
+
+        delete_response = self.client.delete(
+            detail_url,
+            query_params=params,
+        )
+
+        self.assertEqual(delete_response.status_code, 404)
+
+        self.assertTrue(
+            Branch.objects.filter(pk=self.branch_b.pk).exists()
+        )
+
+    def test_employee_cannot_create_branch(self):
+        employee = User.objects.create_user(
+            email="employee_a@example.com",
+            password="StrongPassword123!",
+        )
+
+        Membership.objects.create(
+            organization=self.org_a,
+            user=employee,
+            role=Membership.Role.EMPLOYEE,
+        )
+
+        self.client.force_authenticate(user=employee)
+
+        response = self.client.post(
+            f"{self.url}?organization_id={self.org_a.id}",
+            {
+                "name": "Unauthorized Branch",
+                "code": "A002",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.assertFalse(
+            Branch.objects.filter(
+                organization=self.org_a,
+                code="A002",
+            ).exists()
+        )
+    def test_manager_cannot_create_branch(self):
+        manager = User.objects.create_user(
+            email="manager_a@example.com",
+            password="StrongPassword123!",
+        )
+
+        Membership.objects.create(
+            organization=self.org_a,
+            user=manager,
+            role=Membership.Role.MANAGER,
+        )
+
+        self.client.force_authenticate(user=manager)
+
+        response = self.client.post(
+            f"{self.url}?organization_id={self.org_a.id}",
+            {
+                "name": "Unauthorized Branch",
+                "code": "A003",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.assertFalse(
+            Branch.objects.filter(
+                organization=self.org_a,
+                code="A003",
+            ).exists()
+        )
+
+    def test_manager_can_only_list_assigned_branches(self):
+        manager = User.objects.create_user(
+            email="manager_branches@example.com",
+            password="StrongPassword123!",
+        )
+
+        membership = Membership.objects.create(
+            organization=self.org_a,
+            user=manager,
+            role=Membership.Role.MANAGER,
+        )
+
+        assigned_branch = Branch.objects.create(
+            organization=self.org_a,
+            name="Assigned Branch",
+            code="A002",
+        )
+
+        unassigned_branch = Branch.objects.create(
+            organization=self.org_a,
+            name="Unassigned Branch",
+            code="A003",
+        )
+
+        membership.branches.add(assigned_branch)
+
+        self.client.force_authenticate(user=manager)
+
+        response = self.client.get(
+            self.url,
+            {"organization_id": str(self.org_a.id)},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        branch_ids = [
+            str(branch["id"])
+            for branch in response.data["results"]
+        ]
+
+        self.assertIn(str(assigned_branch.id), branch_ids)
+        self.assertNotIn(str(unassigned_branch.id), branch_ids)
+
+    def test_membership_cannot_be_assigned_branch_from_another_organization(self):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        membership = Membership.objects.get(
+            organization=self.org_a,
+            user=self.user_a,
+        )
+
+        with self.assertRaises(ValidationError):
+            with transaction.atomic():
+                membership.branches.add(self.branch_b)
+
+        self.assertFalse(
+            membership.branches.filter(pk=self.branch_b.pk).exists()
+        )
+
+    def test_inactive_membership_cannot_access_branches(self):
+        self.user_a_membership = Membership.objects.get(
+            organization=self.org_a,
+            user=self.user_a,
+        )
+        self.user_a_membership.is_active = False
+        self.user_a_membership.save(update_fields=["is_active"])
+
+        self.client.force_authenticate(user=self.user_a)
+
+        response = self.client.get(
+            self.url,
+            {"organization_id": str(self.org_a.id)},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+    def test_owner_can_create_branch(self):
+        self.client.force_authenticate(user=self.user_a)
+
+        response = self.client.post(
+            f"{self.url}?organization_id={self.org_a.id}",
+            {
+                "name": "New Authorized Branch",
+                "code": "A004",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+
+        self.assertTrue(
+            Branch.objects.filter(
+                organization=self.org_a,
+                code="A004",
+            ).exists()
+        )
+
+    def test_admin_can_create_branch(self):
+        admin = User.objects.create_user(
+            email="admin_a@example.com",
+            password="StrongPassword123!",
+        )
+
+        Membership.objects.create(
+            organization=self.org_a,
+            user=admin,
+            role=Membership.Role.ADMIN,
+        )
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.post(
+            f"{self.url}?organization_id={self.org_a.id}",
+            {
+                "name": "Admin Created Branch",
+                "code": "A005",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+
+        self.assertTrue(
+            Branch.objects.filter(
+                organization=self.org_a,
+                code="A005",
             ).exists()
         )
