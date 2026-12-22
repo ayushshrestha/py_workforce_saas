@@ -265,6 +265,7 @@ REST_FRAMEWORK = {
         "password_reset_confirm": "10/hour",
         "email_verification": "10/hour",
         "resend_verification": "5/hour",
+        "email_change_confirm": "10/hour",
     },
 }
 

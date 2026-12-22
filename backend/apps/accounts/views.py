@@ -14,6 +14,8 @@ from .serializers import (
     PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer,
     ResendVerificationEmailSerializer,
+    ChangeEmailRequestSerializer,
+    ChangeEmailConfirmSerializer,
 )
 
 class LoginView(generics.GenericAPIView):
@@ -167,6 +169,48 @@ class ResendVerificationEmailView(generics.GenericAPIView):
                 "message": (
                     "If an unverified account exists with this email, "
                     "a verification link has been sent."
+                )
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ChangeEmailRequestView(generics.GenericAPIView):
+    serializer_class = ChangeEmailRequestSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(
+            {
+                "message": (
+                    "If the new email address is valid, "
+                    "a verification link has been sent."
+                )
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ChangeEmailConfirmView(generics.GenericAPIView):
+    serializer_class = ChangeEmailConfirmSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_change_confirm"
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(
+            {
+                "message": (
+                    "Email address changed successfully. "
+                    "Please log in again."
                 )
             },
             status=status.HTTP_200_OK,

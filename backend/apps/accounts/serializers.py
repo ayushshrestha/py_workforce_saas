@@ -1,3 +1,5 @@
+from django.core import signing
+from .models import PendingEmailChange
 from django.db import transaction
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
@@ -267,6 +269,160 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
         user.set_password(self.validated_data["new_password"])
         user.save(update_fields=["password"])
+
+        outstanding_tokens = OutstandingToken.objects.filter(
+            user=user,
+        )
+
+        for token in outstanding_tokens:
+            BlacklistedToken.objects.get_or_create(token=token)
+
+        return user
+
+class ChangeEmailRequestSerializer(serializers.Serializer):
+    current_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+    new_email = serializers.EmailField()
+
+    def validate_new_email(self, value):
+        value = value.strip().lower()
+        user = self.context["request"].user
+
+        if value == user.email.lower():
+            raise serializers.ValidationError(
+                "This is already your current email address."
+            )
+
+        if get_user_model().objects.filter(
+            email__iexact=value
+        ).exists():
+            raise serializers.ValidationError(
+                "An account with this email already exists."
+            )
+
+        if PendingEmailChange.objects.filter(
+            new_email__iexact=value
+        ).exclude(user=user).exists():
+            raise serializers.ValidationError(
+                "This email is already pending verification."
+            )
+
+        return value
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+
+        if not user.check_password(attrs["current_password"]):
+            raise serializers.ValidationError({
+                "current_password": "Current password is incorrect."
+            })
+
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.context["request"].user
+        new_email = self.validated_data["new_email"]
+
+        PendingEmailChange.objects.update_or_create(
+            user=user,
+            defaults={"new_email": new_email},
+        )
+
+        token = signing.dumps(
+            {
+                "user_id": str(user.pk),
+                "new_email": new_email,
+            },
+            salt="accounts.change_email",
+        )
+
+        verification_url = (
+            f"{settings.FRONTEND_URL.rstrip('/')}"
+            f"/verify-email-change?token={token}"
+        )
+
+        transaction.on_commit(
+            lambda: send_mail(
+                subject="Verify your new Workforce SaaS email",
+                message=(
+                    "You requested to change your email address.\n\n"
+                    "Verify your new email using this link:\n"
+                    f"{verification_url}\n\n"
+                    "If you did not request this change, ignore this email."
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[new_email],
+                fail_silently=False,
+            ),
+            robust=True,
+        )
+
+class ChangeEmailConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField()
+
+    def validate(self, attrs):
+        try:
+            data = signing.loads(
+                attrs["token"],
+                salt="accounts.change_email",
+                max_age=60 * 60,
+            )
+        except signing.SignatureExpired:
+            raise serializers.ValidationError({
+                "token": "This email verification link has expired."
+            })
+        except signing.BadSignature:
+            raise serializers.ValidationError({
+                "token": "Invalid email verification link."
+            })
+
+        user_id = data.get("user_id")
+        new_email = data.get("new_email")
+
+        try:
+            user = get_user_model().objects.get(
+                pk=user_id,
+                is_active=True,
+            )
+        except (get_user_model().DoesNotExist, ValueError, TypeError):
+            raise serializers.ValidationError({
+                "token": "Invalid email verification link."
+            })
+
+        pending = PendingEmailChange.objects.filter(
+            user=user,
+            new_email=new_email,
+        ).first()
+
+        if not pending:
+            raise serializers.ValidationError({
+                "token": "This email change request is no longer valid."
+            })
+
+        if get_user_model().objects.filter(
+            email__iexact=new_email
+        ).exclude(pk=user.pk).exists():
+            raise serializers.ValidationError({
+                "token": "This email address is already in use."
+            })
+
+        attrs["user"] = user
+        attrs["new_email"] = new_email
+        attrs["pending"] = pending
+
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.validated_data["user"]
+        new_email = self.validated_data["new_email"]
+        pending = self.validated_data["pending"]
+
+        user.email = new_email
+        user.save(update_fields=["email"])
+
+        pending.delete()
 
         outstanding_tokens = OutstandingToken.objects.filter(
             user=user,

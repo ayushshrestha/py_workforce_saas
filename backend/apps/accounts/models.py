@@ -56,3 +56,15 @@ class User(AbstractUser):
                 name="user_email_ci_unique",
             ),
         ]
+
+class PendingEmailChange(models.Model):
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="pending_email_change",
+    )
+    new_email = models.EmailField(unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.email} -> {self.new_email}"

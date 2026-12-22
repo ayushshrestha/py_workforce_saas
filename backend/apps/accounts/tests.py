@@ -1,3 +1,9 @@
+from urllib.parse import parse_qs, urlparse
+
+from rest_framework_simplejwt.exceptions import TokenError
+
+from apps.accounts.models import PendingEmailChange
+
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -671,3 +677,156 @@ class ResendVerificationEmailTests(TestCase):
             mail.outbox[0].to,
             [self.user.email],
         )
+class ChangeEmailTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            email="change.email@example.com",
+            password="StrongPassword123!",
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        self.request_url = "/api/accounts/change-email/"
+        self.confirm_url = "/api/accounts/change-email/confirm/"
+
+    def request_email_change(self, new_email):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                self.request_url,
+                {
+                    "current_password": "StrongPassword123!",
+                    "new_email": new_email,
+                },
+                format="json",
+            )
+
+    def get_verification_token(self):
+        email_body = mail.outbox[-1].body
+
+        for line in email_body.splitlines():
+            if "verify-email-change?token=" in line:
+                return parse_qs(urlparse(line).query)["token"][0]
+
+        self.fail(
+            f"Verification URL not found in email body:\n{email_body}"
+        )
+
+    def test_email_change_request_sends_verification_email(self):
+        response = self.request_email_change(
+            "new.email@example.com"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            ["new.email@example.com"],
+        )
+        self.assertEqual(
+            self.user.email,
+            "change.email@example.com",
+        )
+        self.assertTrue(
+            PendingEmailChange.objects.filter(
+                user=self.user,
+                new_email="new.email@example.com",
+            ).exists()
+        )
+
+    def test_successful_email_change(self):
+        self.request_email_change("new.email@example.com")
+        token = self.get_verification_token()
+
+        response = self.client.post(
+            self.confirm_url,
+            {"token": token},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.user.refresh_from_db()
+        self.assertEqual(
+            self.user.email,
+            "new.email@example.com",
+        )
+        self.assertFalse(
+            PendingEmailChange.objects.filter(
+                user=self.user,
+            ).exists()
+        )
+
+    def test_incorrect_password_rejected(self):
+        response = self.client.post(
+            self.request_url,
+            {
+                "current_password": "WrongPassword123!",
+                "new_email": "new.email@example.com",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_duplicate_email_rejected(self):
+        User.objects.create_user(
+            email="existing@example.com",
+            password="StrongPassword123!",
+        )
+
+        response = self.request_email_change(
+            "existing@example.com"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_verification_token_cannot_be_reused(self):
+        self.request_email_change("new.email@example.com")
+        token = self.get_verification_token()
+
+        first_response = self.client.post(
+            self.confirm_url,
+            {"token": token},
+            format="json",
+        )
+
+        second_response = self.client.post(
+            self.confirm_url,
+            {"token": token},
+            format="json",
+        )
+
+        self.assertEqual(first_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 400)
+
+    def test_invalid_token_rejected(self):
+        response = self.client.post(
+            self.confirm_url,
+            {"token": "invalid-token"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_refresh_tokens_are_invalidated(self):
+        refresh = RefreshToken.for_user(self.user)
+
+        self.request_email_change("new.email@example.com")
+        token = self.get_verification_token()
+
+        response = self.client.post(
+            self.confirm_url,
+            {"token": token},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        with self.assertRaises(TokenError):
+            RefreshToken(str(refresh))
