@@ -611,6 +611,175 @@ class DailyReportAPITests(DailyReportTestMixin, TestCase):
         self.assertEqual(report.status, DailyReport.Status.REVIEWED)
         self.assertEqual(report.reviewed_by, manager_user)
 
+    def test_employee_cannot_link_foreign_organization_task(self):
+        foreign_organization = Organization.objects.create(
+            name="Foreign Organization",
+            slug="foreign-organization",
+            created_by=self.owner,
+        )
+
+        foreign_task = Task.objects.create(
+            organization=foreign_organization,
+            created_by=self.owner,
+            title="Foreign task",
+            assignment_type=Task.AssignmentType.EMPLOYEE,
+        )
+
+        foreign_assignment = TaskAssignment.objects.create(
+            task=foreign_task,
+            employee=self.employee,
+        )
+
+        response = self.employee_client.post(
+            self.report_url(),
+            {
+                "report_date": timezone.localdate().isoformat(),
+                "summary": "Attempted foreign task report.",
+                "hours_worked": "8.00",
+                "task_entries": [
+                    {
+                        "task_assignment": str(foreign_assignment.id),
+                        "work_summary": "Foreign task work.",
+                        "hours_spent": "2.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            DailyReport.objects.filter(
+                employee=self.employee,
+            ).exists()
+        )
+
+    def test_employee_cannot_access_foreign_organization_report(self):
+        foreign_organization = Organization.objects.create(
+            name="Foreign Organization",
+            slug="foreign-organization",
+            created_by=self.owner,
+        )
+
+        foreign_branch = Branch.objects.create(
+            organization=foreign_organization,
+            name="Foreign Branch",
+            code="FOREIGN",
+        )
+
+        foreign_employee = Employee.objects.create(
+            organization=foreign_organization,
+            branch=foreign_branch,
+            employee_id="FOREIGN001",
+            first_name="Foreign",
+            last_name="Employee",
+            email="foreign@example.com",
+            joining_date=timezone.localdate(),
+            status=Employee.Status.ACTIVE,
+        )
+
+        foreign_report = DailyReport.objects.create(
+            organization=foreign_organization,
+            employee=foreign_employee,
+            summary="Foreign organization report.",
+            hours_worked=8,
+        )
+
+        response = self.employee_client.get(
+            self.report_url(f"{foreign_report.id}/")
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_manager_cannot_review_foreign_organization_report(self):
+        foreign_organization = Organization.objects.create(
+            name="Foreign Organization",
+            slug="foreign-organization",
+            created_by=self.owner,
+        )
+
+        foreign_branch = Branch.objects.create(
+            organization=foreign_organization,
+            name="Foreign Branch",
+            code="FOREIGN",
+        )
+
+        foreign_employee = Employee.objects.create(
+            organization=foreign_organization,
+            branch=foreign_branch,
+            employee_id="FOREIGN001",
+            first_name="Foreign",
+            last_name="Employee",
+            email="foreign@example.com",
+            joining_date=timezone.localdate(),
+            status=Employee.Status.ACTIVE,
+        )
+
+        foreign_report = DailyReport.objects.create(
+            organization=foreign_organization,
+            employee=foreign_employee,
+            summary="Foreign organization report.",
+            hours_worked=8,
+            status=DailyReport.Status.SUBMITTED,
+            submitted_at=timezone.now(),
+        )
+
+        manager_client, manager_user = self.create_manager_client()
+
+        response = manager_client.post(
+            self.report_url(f"{foreign_report.id}/review/"),
+            {
+                "decision": DailyReport.Status.REVIEWED,
+                "manager_feedback": "Approved.",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        foreign_report.refresh_from_db()
+
+        self.assertEqual(
+            foreign_report.status,
+            DailyReport.Status.SUBMITTED,
+        )
+        self.assertIsNone(foreign_report.reviewed_by)
+        self.assertEqual(foreign_report.reviews.count(), 0)
+
+    def test_inactive_membership_cannot_access_daily_reports(self):
+        membership = Membership.objects.get(
+            organization=self.organization,
+            user=self.employee_user,
+        )
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+
+        response = self.employee_client.get(
+            self.report_url()
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_owner_cannot_create_report_for_another_employee(self):
+        response = self.owner_client.post(
+            self.report_url(),
+            {
+                "employee": str(self.other_employee.id),
+                "report_date": timezone.localdate().isoformat(),
+                "summary": "Attempted report for another employee.",
+                "hours_worked": "8.00",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.assertFalse(
+            DailyReport.objects.filter(
+                employee=self.other_employee,
+            ).exists()
+        )
+
 
 class DailyReportFilterTests(DailyReportTestMixin, TestCase):
 

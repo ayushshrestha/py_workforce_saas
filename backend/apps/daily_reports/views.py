@@ -232,6 +232,17 @@ class DailyReportListCreateView(
             })
         return queryset
 
+    def create(self, request, *args, **kwargs):
+
+        membership = self.get_membership()
+
+        if membership.role != Membership.Role.EMPLOYEE:
+            raise PermissionDenied(
+                "Only employees can create daily reports."
+            )
+
+        return super().create(request, *args, **kwargs)
+
     def perform_create(self, serializer):
 
         membership = self.get_membership()

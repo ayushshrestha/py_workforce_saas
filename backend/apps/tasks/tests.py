@@ -916,3 +916,146 @@ class TaskAPITests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data["results"]), 0)
+
+    def test_owner_cannot_assign_task_to_foreign_organization_employee(self):
+        foreign_owner = User.objects.create_user(
+            email="foreign-owner@example.com",
+            password="StrongPassword123!",
+        )
+
+        foreign_organization = Organization.objects.create(
+            name="Foreign Organization",
+            slug="foreign-organization",
+            created_by=foreign_owner,
+        )
+
+        foreign_employee = Employee.objects.create(
+            organization=foreign_organization,
+            employee_id="FOREIGN001",
+            first_name="Foreign",
+            last_name="Employee",
+            email="foreign-employee@example.com",
+            joining_date=timezone.localdate(),
+        )
+
+        response = self.owner_client.post(
+            self.task_url(),
+            {
+                "title": "Cross-organization task",
+                "assignment_type": "employee",
+                "employee_ids": [str(foreign_employee.id)],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("employee_ids", response.data)
+
+
+    def test_owner_cannot_create_branch_task_for_foreign_organization_branch(self):
+        foreign_owner = User.objects.create_user(
+            email="foreign-branch-owner@example.com",
+            password="StrongPassword123!",
+        )
+
+        foreign_organization = Organization.objects.create(
+            name="Foreign Branch Organization",
+            slug="foreign-branch-organization",
+            created_by=foreign_owner,
+        )
+
+        foreign_branch = Branch.objects.create(
+            organization=foreign_organization,
+            name="Foreign Branch",
+            code="FOREIGN",
+        )
+
+        response = self.owner_client.post(
+            self.task_url(),
+            {
+                "title": "Cross-organization branch task",
+                "assignment_type": "branch",
+                "branch": str(foreign_branch.id),
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("branch", response.data)
+
+    def test_manager_cannot_create_branch_task_for_unassigned_branch(self):
+        manager_user = User.objects.create_user(
+            email="branch-task-manager@example.com",
+            password="StrongPassword123!",
+        )
+
+        membership = Membership.objects.create(
+            organization=self.organization,
+            user=manager_user,
+            role=Membership.Role.MANAGER,
+        )
+
+        membership.branches.add(self.branch)
+
+        manager_client = APIClient()
+        manager_client.force_authenticate(user=manager_user)
+
+        response = manager_client.post(
+            self.task_url(),
+            {
+                "title": "Unauthorized branch task",
+                "assignment_type": "branch",
+                "branch": str(self.other_branch.id),
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("branch", response.data)
+
+    def test_employee_cannot_update_foreign_organization_assignment(self):
+        foreign_owner = User.objects.create_user(
+            email="foreign-task-owner@example.com",
+            password="StrongPassword123!",
+        )
+
+        foreign_organization = Organization.objects.create(
+            name="Foreign Task Organization",
+            slug="foreign-task-organization",
+            created_by=foreign_owner,
+        )
+
+        foreign_employee = Employee.objects.create(
+            organization=foreign_organization,
+            employee_id="FOREIGN002",
+            first_name="Foreign",
+            last_name="Employee",
+            email="foreign-task-employee@example.com",
+            joining_date=timezone.localdate(),
+        )
+
+        foreign_task = Task.objects.create(
+            organization=foreign_organization,
+            created_by=foreign_owner,
+            title="Foreign task",
+        )
+
+        assignment = TaskAssignment.objects.create(
+            task=foreign_task,
+            employee=foreign_employee,
+        )
+
+        response = self.employee_client.patch(
+            f"/api/tasks/assignments/{assignment.id}/progress/"
+            f"?organization_id={self.organization_id}",
+            {
+                "status": TaskAssignment.Status.IN_PROGRESS,
+                "progress": 50,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.progress, 0)

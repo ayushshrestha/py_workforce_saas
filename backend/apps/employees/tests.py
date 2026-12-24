@@ -887,3 +887,38 @@ class EmployeeSecurityTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["count"], 0)
+
+    def test_cross_organization_branch_assignment_is_rejected(self):
+        self.authenticate(self.owner)
+
+        response = self.client.patch(
+            f"/api/employees/{self.employee.id}/",
+            {"branch": str(self.foreign_branch.id)},
+            format="json",
+            QUERY_STRING=f"organization_id={self.organization_id}",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("branch", response.data)
+
+    def test_cross_organization_manager_assignment_is_rejected(self):
+        foreign_manager = Employee.objects.create(
+            organization=self.org_b,
+            employee_id="FOREIGNMGR",
+            first_name="Foreign",
+            last_name="Manager",
+            email="foreign.manager@test.com",
+            joining_date=date(2026, 1, 1),
+        )
+
+        self.authenticate(self.owner)
+
+        response = self.client.patch(
+            f"/api/employees/{self.employee.id}/",
+            {"manager": str(foreign_manager.id)},
+            format="json",
+            QUERY_STRING=f"organization_id={self.organization_id}",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("manager", response.data)

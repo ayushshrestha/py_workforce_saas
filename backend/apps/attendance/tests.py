@@ -572,3 +572,64 @@ class AttendanceFilterTests(AttendanceTestMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+    def test_owner_cannot_create_attendance_for_foreign_organization_employee(self):
+        other_organization = Organization.objects.create(
+            name="Foreign Organization",
+            slug="foreign-organization",
+            created_by=self.owner,
+        )
+
+        foreign_employee = Employee.objects.create(
+            organization=other_organization,
+            employee_id="FOREIGN001",
+            first_name="Foreign",
+            last_name="Employee",
+            email="foreign@example.com",
+            joining_date=timezone.localdate(),
+        )
+
+        response = self.client.post(
+            self.attendance_url(),
+            {
+                "employee": str(foreign_employee.id),
+                "date": timezone.localdate().isoformat(),
+                "status": Attendance.Status.PRESENT,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("employee", response.data)
+
+    def test_manager_cannot_create_attendance_for_unassigned_branch_employee(self):
+        manager_user = User.objects.create_user(
+            email="manager-create@example.com",
+            password="StrongPassword123!",
+        )
+
+        manager_membership = Membership.objects.create(
+            organization=self.organization,
+            user=manager_user,
+            role=Membership.Role.MANAGER,
+        )
+        manager_membership.branches.add(self.branch)
+
+        unassigned_employee = self.create_employee(
+            employee_id="EMP003",
+            branch=self.other_branch,
+        )
+
+        self.client.force_authenticate(user=manager_user)
+
+        response = self.client.post(
+            self.attendance_url(),
+            {
+                "employee": str(unassigned_employee.id),
+                "date": timezone.localdate().isoformat(),
+                "status": Attendance.Status.PRESENT,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
