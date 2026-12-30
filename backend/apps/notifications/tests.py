@@ -203,6 +203,31 @@ class NotificationAPITests(TestCase):
         notification.refresh_from_db()
         self.assertFalse(notification.is_read)
 
+    def test_employee_cannot_mark_foreign_organization_notification_as_read(self):
+        foreign_organization = Organization.objects.create(
+            name="Foreign Organization",
+            slug="foreign-organization",
+            created_by=self.owner,
+        )
+
+        notification = Notification.objects.create(
+            organization=foreign_organization,
+            recipient=self.employee_user,
+            title="Foreign notification",
+            message="This belongs to another organization.",
+        )
+
+        response = self.employee_client.post(
+            self.notification_url(
+                f"{notification.id}/read/"
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        notification.refresh_from_db()
+        self.assertFalse(notification.is_read)
+
     def test_employee_can_mark_all_notifications_as_read(self):
         self.create_notification(title="Notification one")
         self.create_notification(title="Notification two")
@@ -260,3 +285,46 @@ class NotificationAPITests(TestCase):
         response = client.get(self.notification_url())
 
         self.assertEqual(response.status_code, 401)
+
+    def test_inactive_membership_cannot_access_notifications(self):
+        membership = Membership.objects.get(
+            user=self.employee_user,
+            organization=self.organization,
+        )
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+
+        response = self.employee_client.get(
+            self.notification_url()
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_invalid_ordering_parameter_returns_400(self):
+        response = self.employee_client.get(
+            f"{self.notification_url()}&ordering=invalid_field"
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_mark_all_read_does_not_affect_other_users_notifications(self):
+        own_notification = self.create_notification(
+            title="My notification"
+        )
+
+        other_notification = self.create_notification(
+            recipient=self.owner,
+            title="Owner notification",
+        )
+
+        response = self.employee_client.post(
+            self.notification_url("read-all/")
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        own_notification.refresh_from_db()
+        other_notification.refresh_from_db()
+
+        self.assertTrue(own_notification.is_read)
+        self.assertFalse(other_notification.is_read)

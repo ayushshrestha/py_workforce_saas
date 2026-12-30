@@ -20,14 +20,3 @@ class NotificationSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
-
-
-class NotificationReadSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Notification
-        fields = [
-            "id",
-            "is_read",
-            "read_at",
-        ]
-        read_only_fields = fields
