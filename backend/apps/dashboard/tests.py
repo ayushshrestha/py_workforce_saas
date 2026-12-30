@@ -102,33 +102,101 @@ class DashboardAPITestCase(TestCase):
             + f"?organization_id={self.organization.id}"
         )
 
-        def test_owner_can_access_organization_dashboard(self):
-            self.client.force_authenticate(user=self.owner)
+    def test_owner_can_access_organization_dashboard(self):
+        self.client.force_authenticate(user=self.owner)
 
-            response = self.client.get(self.dashboard_url)
+        response = self.client.get(self.dashboard_url)
 
-            self.assertEqual(response.status_code, status.HTTP_200_OK)
-            self.assertEqual(response.data["role"], "owner")
-            self.assertEqual(
-                response.data["employees"]["total"],
-                2,
-            )
-            self.assertEqual(
-                response.data["branches"]["total"],
-                2,
-            )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["role"], "owner")
+        self.assertEqual(
+            response.data["employees"]["total"],
+            2,
+        )
+        self.assertEqual(
+            response.data["branches"]["total"],
+            2,
+        )
 
     def test_manager_only_sees_assigned_branch_employees(self):
+        today = timezone.localdate()
+
+        # Attendance records in both branches.
+        Attendance.objects.create(
+            organization=self.organization,
+            employee=self.employee,
+            date=today,
+            status=Attendance.Status.PRESENT,
+        )
+        Attendance.objects.create(
+            organization=self.organization,
+            employee=self.other_employee,
+            date=today,
+            status=Attendance.Status.PRESENT,
+        )
+
+        # Task assignments in both branches.
+        main_task = Task.objects.create(
+            organization=self.organization,
+            created_by=self.owner,
+            assignment_type=Task.AssignmentType.EMPLOYEE,
+            title="Main branch task",
+            priority=Task.Priority.HIGH,
+        )
+        other_task = Task.objects.create(
+            organization=self.organization,
+            created_by=self.owner,
+            assignment_type=Task.AssignmentType.EMPLOYEE,
+            title="Other branch task",
+            priority=Task.Priority.HIGH,
+        )
+
+        TaskAssignment.objects.create(
+            task=main_task,
+            employee=self.employee,
+            status=TaskAssignment.Status.PENDING,
+        )
+        TaskAssignment.objects.create(
+            task=other_task,
+            employee=self.other_employee,
+            status=TaskAssignment.Status.PENDING,
+        )
+
+        # Daily reports in both branches.
+        for employee in [self.employee, self.other_employee]:
+            DailyReport.objects.create(
+                organization=self.organization,
+                employee=employee,
+                report_date=today,
+                summary="Completed daily activities.",
+                hours_worked=Decimal("8.00"),
+                status=DailyReport.Status.SUBMITTED,
+            )
+
         self.client.force_authenticate(user=self.manager)
 
         response = self.client.get(self.dashboard_url)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["role"], "manager")
+
         self.assertEqual(
             response.data["team"]["total_employees"],
             1,
         )
+        self.assertEqual(
+            response.data["attendance_today"]["total"],
+            1,
+        )
+        self.assertEqual(
+            response.data["tasks"]["total"],
+            1,
+        )
+        self.assertEqual(
+            response.data["daily_reports_today"]["total"],
+            1,
+        )
+
 
     def test_employee_can_access_personal_dashboard(self):
         self.client.force_authenticate(user=self.employee_user)
@@ -244,5 +312,74 @@ class DashboardAPITestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(
             response.data["daily_reports_today"]["submitted"],
+            1,
+        )
+
+    def test_inactive_manager_membership_cannot_access_dashboard(self):
+        self.manager_membership.is_active = False
+        self.manager_membership.save(update_fields=["is_active"])
+
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get(self.dashboard_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_employee_dashboard_only_shows_own_records(self):
+        today = timezone.localdate()
+
+        # Attendance for both employees.
+        for employee in [self.employee, self.other_employee]:
+            Attendance.objects.create(
+                organization=self.organization,
+                employee=employee,
+                date=today,
+                status=Attendance.Status.PRESENT,
+            )
+
+        # Tasks assigned to both employees.
+        for employee in [self.employee, self.other_employee]:
+            task = Task.objects.create(
+                organization=self.organization,
+                created_by=self.owner,
+                assignment_type=Task.AssignmentType.EMPLOYEE,
+                title=f"Task for {employee.employee_id}",
+                priority=Task.Priority.HIGH,
+            )
+            TaskAssignment.objects.create(
+                task=task,
+                employee=employee,
+                status=TaskAssignment.Status.PENDING,
+            )
+
+        # Daily reports for both employees.
+        for employee in [self.employee, self.other_employee]:
+            DailyReport.objects.create(
+                organization=self.organization,
+                employee=employee,
+                report_date=today,
+                summary="Completed daily activities.",
+                hours_worked=Decimal("8.00"),
+                status=DailyReport.Status.SUBMITTED,
+            )
+
+        self.client.force_authenticate(user=self.employee_user)
+
+        response = self.client.get(self.dashboard_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data["attendance"]["total_records"],
+            1,
+        )
+        self.assertEqual(
+            response.data["tasks"]["total"],
+            1,
+        )
+        self.assertEqual(
+            response.data["daily_reports"]["total"],
             1,
         )
