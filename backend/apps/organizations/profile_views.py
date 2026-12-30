@@ -4,14 +4,10 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
 from .models import Membership
-from .permissions import IsOrganizationMember
 
 
 class MyOrganizationView(APIView):
-    permission_classes = [
-        IsAuthenticated,
-        IsOrganizationMember,
-    ]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         memberships = (
