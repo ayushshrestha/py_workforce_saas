@@ -266,6 +266,7 @@ REST_FRAMEWORK = {
         "email_verification": "10/hour",
         "resend_verification": "5/hour",
         "email_change_confirm": "10/hour",
+        "email_change_request": "5/hour",
     },
 }
 

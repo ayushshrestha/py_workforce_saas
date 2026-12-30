@@ -178,6 +178,8 @@ class ResendVerificationEmailView(generics.GenericAPIView):
 class ChangeEmailRequestView(generics.GenericAPIView):
     serializer_class = ChangeEmailRequestSerializer
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_change_request"
 
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
