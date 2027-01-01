@@ -825,3 +825,122 @@ class BranchOrganizationIsolationTests(TestCase):
                 code="A005",
             ).exists()
         )
+
+    def test_invalid_organization_id_returns_400(self):
+        self.client.force_authenticate(user=self.user_a)
+
+        response = self.client.get(
+            self.url,
+            {"organization_id": "invalid-uuid"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_manager_cannot_update_or_delete_branch(self):
+        manager = User.objects.create_user(
+            email="manager_edit@example.com",
+            password="StrongPassword123!",
+        )
+
+        Membership.objects.create(
+            organization=self.org_a,
+            user=manager,
+            role=Membership.Role.MANAGER,
+        )
+
+        branch = Branch.objects.create(
+            organization=self.org_a,
+            name="Main Branch",
+            code="A010",
+        )
+
+        self.client.force_authenticate(user=manager)
+
+        membership = Membership.objects.get(
+            organization=self.org_a,
+            user=manager,
+        )
+
+        membership.branches.add(branch)
+
+        params = {"organization_id": str(self.org_a.id)}
+        detail_url = f"{self.url}{branch.id}/"
+
+        update_response = self.client.patch(
+            detail_url,
+            {"name": "Unauthorized Update"},
+            data_format="json",
+            query_params=params,
+        )
+
+        self.assertEqual(update_response.status_code, 403)
+
+        delete_response = self.client.delete(
+            detail_url,
+            query_params=params,
+        )
+
+        self.assertEqual(delete_response.status_code, 403)
+
+        branch.refresh_from_db()
+        self.assertEqual(branch.name, "Main Branch")
+        self.assertTrue(
+            Branch.objects.filter(pk=branch.pk).exists()
+        )
+
+    def test_employee_cannot_update_or_delete_branch(self):
+        employee = User.objects.create_user(
+            email="employee_edit@example.com",
+            password="StrongPassword123!",
+        )
+
+        membership = Membership.objects.create(
+            organization=self.org_a,
+            user=employee,
+            role=Membership.Role.EMPLOYEE,
+        )
+
+        branch = Branch.objects.create(
+            organization=self.org_a,
+            name="Employee Branch",
+            code="A011",
+        )
+
+        membership.branches.add(branch)
+
+        self.client.force_authenticate(user=employee)
+
+        params = {"organization_id": str(self.org_a.id)}
+        detail_url = f"{self.url}{branch.id}/"
+
+        update_response = self.client.patch(
+            detail_url,
+            {"name": "Unauthorized Update"},
+            data_format="json",
+            query_params=params,
+        )
+
+        self.assertEqual(update_response.status_code, 403)
+
+        delete_response = self.client.delete(
+            detail_url,
+            query_params=params,
+        )
+
+        self.assertEqual(delete_response.status_code, 403)
+
+        branch.refresh_from_db()
+        self.assertEqual(branch.name, "Employee Branch")
+        self.assertTrue(
+            Branch.objects.filter(pk=branch.pk).exists()
+        )
+
+    def test_invalid_organization_id_returns_400_for_branch_detail(self):
+        self.client.force_authenticate(user=self.user_a)
+
+        response = self.client.get(
+            f"{self.url}{self.branch_b.id}/",
+            {"organization_id": "invalid-uuid"},
+        )
+
+        self.assertEqual(response.status_code, 400)

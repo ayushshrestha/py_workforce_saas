@@ -1,10 +1,11 @@
+from uuid import UUID
+
 from rest_framework import generics
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 
 from .models import Branch, Membership
 from .serializers import BranchSerializer
-
 
 class BranchListCreateView(generics.ListCreateAPIView):
     serializer_class = BranchSerializer
@@ -16,6 +17,13 @@ class BranchListCreateView(generics.ListCreateAPIView):
         if not organization_id:
             raise ValidationError({
                 "organization_id": "This parameter is required."
+            })
+
+        try:
+            organization_id = UUID(organization_id)
+        except (ValueError, TypeError, AttributeError):
+            raise ValidationError({
+                "organization_id": "A valid UUID is required."
             })
 
         membership = Membership.objects.filter(
@@ -85,6 +93,13 @@ class BranchDetailView(generics.RetrieveUpdateDestroyAPIView):
         if not organization_id:
             raise ValidationError({
                 "organization_id": "This parameter is required."
+            })
+
+        try:
+            organization_id = UUID(organization_id)
+        except (ValueError, TypeError, AttributeError):
+            raise ValidationError({
+                "organization_id": "A valid UUID is required."
             })
 
         membership = Membership.objects.filter(
